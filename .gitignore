@@ -1,0 +1,33 @@
+# Signing secrets — NEVER commit
+keystore/
+*.jks
+*.keystore
+keystore.properties
+
+# Build outputs / APKs (APK goes in GitHub Releases, not the repo)
+*.apk
+*.aab
+build/
+app/build/
+android/app/build/
+android/build/
+.gradle/
+.kotlin/
+local.properties
+*.iml
+.idea/
+captures/
+
+# JS / Python
+node_modules/
+.next/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Misc
+*.hprof
+.env
+.env.*
+.DS_Store

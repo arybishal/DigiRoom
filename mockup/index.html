@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Try-On Studio — App Mockup v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --black:#0a0a0a; --ink:#171717; --grey:#737373; --faint:#a3a3a3;
+    --line:#e9e9e7; --bg:#f6f6f4; --surface:#fff; --soft:#f2f2f0;
+    --accent:#0a0a0a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+  body{font-family:"Inter",-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);padding:56px 32px 72px;letter-spacing:-.011em}
+  header{max-width:1240px;margin:0 auto}
+  .kicker{font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--grey)}
+  h1{font-size:52px;font-weight:600;letter-spacing:-.035em;line-height:1.02;margin:14px 0 14px}
+  h1 em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400;letter-spacing:-.01em}
+  .sub{color:var(--grey);font-size:16px;line-height:1.6;max-width:640px;font-weight:400}
+  .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+  .meta span{font-size:12px;font-weight:500;color:var(--grey);border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 13px}
+  .meta b{color:var(--ink);font-weight:600}
+  .grid{max-width:1240px;margin:52px auto 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(292px,1fr));gap:52px 34px}
+  .wrap{display:flex;flex-direction:column;align-items:center;gap:16px}
+  .cap{font-size:12px;color:var(--faint);font-weight:500;letter-spacing:.04em}
+  .cap b{color:var(--ink);font-weight:600}
+  .phone{width:292px;height:604px;background:var(--surface);border-radius:44px;box-shadow:0 0 0 1px #e2e2df,0 30px 60px -18px rgba(0,0,0,.22),inset 0 0 0 7px #0a0a0a;overflow:hidden;display:flex;flex-direction:column;position:relative}
+  .island{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:82px;height:21px;background:#0a0a0a;border-radius:999px;z-index:6}
+  .status{display:flex;justify-content:space-between;padding:13px 24px 2px;font-size:11.5px;font-weight:600}
+  .body{flex:1;padding:20px 22px 14px;display:flex;flex-direction:column;gap:18px;overflow:hidden}
+  .top{display:flex;justify-content:space-between;align-items:center}
+  .wordmark{font-size:15px;font-weight:700;letter-spacing:-.02em}
+  .wordmark em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400}
+  .h-title{font-size:27px;font-weight:600;letter-spacing:-.03em;line-height:1.12}
+  .h-title em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400}
+  .small{font-size:12.5px;color:var(--grey);line-height:1.55}
+  .micro{font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+  .avatar{width:34px;height:34px;border-radius:50%;background:var(--black);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600}
+  .circle-btn{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;background:#fff}
+  .circle-btn svg{width:16px;height:16px;stroke:var(--ink);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .btn{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;padding:15px 20px;font-size:14.5px;font-weight:600;letter-spacing:-.01em;cursor:pointer;border:1px solid transparent}
+  .btn-black{background:var(--black);color:#fff}
+  .btn-white{background:#fff;color:var(--black)}
+  .btn-line{background:#fff;border-color:var(--line);color:var(--ink)}
+  .btn-soft{background:var(--soft);color:var(--ink)}
+  .img{border-radius:20px;background:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;color:var(--faint);font-size:11px;font-weight:500;position:relative;overflow:hidden}
+  .img::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 20% 0%,rgba(255,255,255,.9),transparent 55%),linear-gradient(165deg,#f4f4f2,#e4e4e0)}
+  .img>*{position:relative}
+  .img.dark::before{background:radial-gradient(120% 90% at 20% 0%,rgba(255,255,255,.16),transparent 55%),linear-gradient(165deg,#2b2b2b,#101010)}
+  .img.dark{color:#8f8f8f}
+  .row{display:flex;gap:12px}
+  .chips{display:flex;gap:7px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);border-radius:999px;padding:7px 13px;font-size:12.5px;font-weight:500;color:var(--grey);background:#fff}
+  .chip.on{background:var(--black);color:#fff;border-color:var(--black)}
+  .search{background:var(--soft);border-radius:999px;padding:12px 16px;font-size:13.5px;color:var(--faint);display:flex;gap:9px;align-items:center}
+  .search svg{width:15px;height:15px;stroke:var(--faint);fill:none;stroke-width:2;stroke-linecap:round}
+  .name{font-size:14px;font-weight:600;letter-spacing:-.015em}
+  .desc{font-size:12px;color:var(--grey);margin-top:2px}
+  .stat-row{display:flex;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .stat{flex:1;padding:14px 0}
+  .stat+.stat{border-left:1px solid var(--line);padding-left:16px}
+  .stat .n{font-size:21px;font-weight:600;letter-spacing:-.03em}
+  .stat .l{font-size:11px;color:var(--grey);margin-top:2px}
+  .section{display:flex;justify-content:space-between;align-items:baseline}
+  .section .t{font-size:15px;font-weight:600;letter-spacing:-.02em}
+  .section .a{font-size:12.5px;color:var(--grey);font-weight:500}
+  .nav{border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:11px 8px 20px;background:rgba(255,255,255,.92)}
+  .nav .item{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;font-weight:500;color:var(--faint)}
+  .nav .item.on{color:var(--black);font-weight:600}
+  .nav svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .field{border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;font-size:13.5px}
+  .field .k{color:var(--grey)} .field .v{font-weight:600}
+  .list{border-top:1px solid var(--line)}
+  .li{display:flex;align-items:center;gap:13px;padding:15px 0;border-bottom:1px solid var(--line)}
+  .badge{width:38px;height:38px;border-radius:50%;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+  .grow{flex:1;min-width:0}
+  .switch{width:40px;height:23px;border-radius:999px;background:#e2e2df;position:relative;flex:none}
+  .switch::after{content:"";position:absolute;top:2.5px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.22)}
+  .switch.on{background:var(--black)} .switch.on::after{left:19px}
+  .dot-live{width:7px;height:7px;border-radius:50%;background:#1a9e54;display:inline-block;margin-right:6px}
+  .ring{width:158px;height:158px;border-radius:50%;margin:10px auto 2px;background:conic-gradient(var(--black) 0 68%,#ececea 68% 100%);display:flex;align-items:center;justify-content:center}
+  .ring .in{width:134px;height:134px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+  .ring .pct{font-size:36px;font-weight:600;letter-spacing:-.04em}
+  .ring .st{font-size:11.5px;color:var(--grey)}
+  .steps{display:flex;flex-direction:column;gap:15px}
+  .step{display:flex;gap:12px;align-items:center;font-size:13.5px;color:var(--faint)}
+  .step .m{width:21px;height:21px;border-radius:50%;border:1.5px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;flex:none;color:var(--faint)}
+  .step.done{color:var(--ink)} .step.done .m{background:var(--black);border-color:var(--black);color:#fff}
+  .step.now{color:var(--ink);font-weight:600} .step.now .m{border-color:var(--black);color:var(--black)}
+  .compare{position:relative;border-radius:22px;overflow:hidden}
+  .compare .bar{position:absolute;top:0;bottom:0;left:54%;width:1.5px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.18)}
+  .compare .knob{position:absolute;top:50%;left:54%;transform:translate(-50%,-50%);width:36px;height:36px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.22);font-size:13px;color:var(--ink)}
+  .tag{position:absolute;top:12px;font-size:9.5px;font-weight:700;letter-spacing:.12em;background:rgba(10,10,10,.66);color:#fff;padding:5px 9px;border-radius:999px;backdrop-filter:blur(4px)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .add{border:1.5px dashed #d9d9d5;border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--grey);font-size:12px;font-weight:500}
+  .add .plus{font-size:22px;font-weight:300;color:var(--ink)}
+  .splash{flex:1;background:#0a0a0a;color:#fff;display:flex;flex-direction:column;padding:64px 26px 30px}
+  .splash .mark{font-size:15px;font-weight:700;letter-spacing:-.02em}
+  .splash .mark em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400}
+  .splash .spacer{flex:1}
+  .splash h2{font-size:40px;font-weight:600;letter-spacing:-.035em;line-height:1.06}
+  .splash h2 em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400}
+  .splash p{color:#a3a3a3;font-size:14px;line-height:1.65;margin:16px 0 28px}
+  .dots{display:flex;gap:6px;margin-bottom:22px}
+  .dots span{width:6px;height:6px;border-radius:99px;background:#3d3d3d}
+  .dots span.on{background:#fff;width:18px}
+  footer{max-width:1240px;margin:64px auto 0;border-top:1px solid var(--line);padding-top:24px;color:var(--grey);font-size:13px;line-height:1.75}
+  footer b{color:var(--ink)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="kicker">Step 1 · Mockup v2 · Modern Minimalist</div>
+  <h1>Try-On <em>Studio</em></h1>
+  <p class="sub">A quiet, editorial interface. One typeface family, black on white, generous whitespace, hairline dividers — the photography does the talking. Image areas are placeholders; no fake AI results.</p>
+  <div class="meta">
+    <span>Type <b>Inter</b> + Instrument Serif italic accents</span>
+    <span>Colour <b>#0A0A0A / #FFFFFF / #F2F2F0</b></span>
+    <span>Radius <b>20–24</b></span>
+    <span>Navigation <b>5 tabs</b></span>
+  </div>
+</header>
+
+<div class="grid">
+
+  <!-- 01 ONBOARDING -->
+  <div class="wrap"><div class="cap"><b>01</b> &nbsp;Onboarding</div>
+    <div class="phone"><div class="island"></div>
+      <div class="splash">
+        <div class="mark">Try-On <em>Studio</em></div>
+        <div class="spacer"></div>
+        <h2>Your model.<br>Your garment.<br><em>One photograph.</em></h2>
+        <p>Upload a person and a piece of clothing. Generate a photorealistic try-on with your own AI keys — identity and fabric detail preserved.</p>
+        <div class="dots"><span class="on"></span><span></span><span></span></div>
+        <div class="btn btn-white">Get started</div>
+        <div style="text-align:center;font-size:13.5px;color:#a3a3a3;padding:16px 0 2px;font-weight:500">I already have an account</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 02 HOME -->
+  <div class="wrap"><div class="cap"><b>02</b> &nbsp;Home</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="wordmark">Try-On <em>Studio</em></div><div class="avatar">B</div></div>
+        <div><div class="small">Good morning, Bishal</div><div class="h-title" style="margin-top:4px">What are we<br><em>fitting</em> today?</div></div>
+        <div class="btn btn-black">＋&ensp;New try-on</div>
+        <div class="stat-row">
+          <div class="stat"><div class="n">128</div><div class="l">Generations</div></div>
+          <div class="stat"><div class="n">6</div><div class="l">Models</div></div>
+          <div class="stat"><div class="n">24</div><div class="l">Products</div></div>
+        </div>
+        <div>
+          <div class="section" style="margin-bottom:12px"><span class="t">Recent</span><span class="a">See all</span></div>
+          <div class="row">
+            <div class="img" style="flex:1;height:132px">Result</div>
+            <div class="img" style="flex:1;height:132px">Result</div>
+            <div class="img" style="flex:1;height:132px">Result</div>
+          </div>
+        </div>
+        <div>
+          <div class="micro" style="margin-bottom:10px">Connected providers</div>
+          <div class="chips"><span class="chip on"><span class="dot-live"></span>FASHN AI</span><span class="chip"><span class="dot-live"></span>Gemini</span><span class="chip">＋ Add</span></div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="item on"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 03 MODELS -->
+  <div class="wrap"><div class="cap"><b>03</b> &nbsp;Model Studio</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="h-title">Models</div><div class="circle-btn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
+        <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>Search models</div>
+        <div class="chips"><span class="chip on">All</span><span class="chip">Female</span><span class="chip">Male</span><span class="chip">Full-body</span></div>
+        <div class="grid2">
+          <div><div class="img" style="height:178px">Model photo</div><div class="name" style="margin-top:10px">Aarushi</div><div class="desc">Full-body · 4 references</div></div>
+          <div><div class="img" style="height:178px">Model photo</div><div class="name" style="margin-top:10px">Daniel</div><div class="desc">Half-body · 2 references</div></div>
+          <div><div class="img" style="height:118px">Model photo</div><div class="name" style="margin-top:10px">Mei</div><div class="desc">Portrait · 3 references</div></div>
+          <div class="add" style="height:118px"><span class="plus">＋</span>Add model</div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item on"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 04 PRODUCTS -->
+  <div class="wrap"><div class="cap"><b>04</b> &nbsp;Product Studio</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="h-title">Products</div><div class="circle-btn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
+        <div class="chips"><span class="chip on">All</span><span class="chip">Tops</span><span class="chip">Dresses</span><span class="chip">Shoes</span><span class="chip">Bags</span></div>
+        <div class="grid2">
+          <div><div class="img" style="height:158px">Garment photo</div><div class="name" style="margin-top:10px">Linen shirt</div><div class="desc">Shirt · Front + back</div></div>
+          <div><div class="img" style="height:158px">Garment photo</div><div class="name" style="margin-top:10px">Summer dress</div><div class="desc">Dress · Front</div></div>
+          <div><div class="img" style="height:118px">Garment photo</div><div class="name" style="margin-top:10px">Denim jacket</div><div class="desc">Jacket · 3 views</div></div>
+          <div><div class="img" style="height:118px">Product photo</div><div class="name" style="margin-top:10px">Leather tote</div><div class="desc">Bag · Accessory</div></div>
+        </div>
+        <p class="small">Garments use Virtual Try-On. Bags, jewelry and objects use Object Editing.</p>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 05 TRY-ON -->
+  <div class="wrap"><div class="cap"><b>05</b> &nbsp;Try-On Studio</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="h-title">Try-On</div><div class="circle-btn"><svg viewBox="0 0 24 24"><path d="M4 5v6h6M20 19v-6h-6M20 11a8 8 0 0 0-14-4L4 9M4 13a8 8 0 0 0 14 4l2-2"/></svg></div></div>
+        <div class="row" style="align-items:flex-start">
+          <div style="flex:1"><div class="micro" style="margin-bottom:9px">01 · Model</div><div class="img" style="height:168px">Aarushi</div></div>
+          <div style="padding-top:96px;color:var(--faint);font-size:16px;font-weight:300">＋</div>
+          <div style="flex:1"><div class="micro" style="margin-bottom:9px">02 · Garment</div><div class="img" style="height:168px">Linen shirt</div></div>
+        </div>
+        <div>
+          <div class="micro" style="margin-bottom:9px">03 · Provider</div>
+          <div class="field"><span class="v">FASHN AI</span><span class="k">Try-On model⌄</span></div>
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1"><span class="k">Quality</span><span class="v">High</span></div>
+          <div class="field" style="flex:1"><span class="k">Ratio</span><span class="v">3:4</span></div>
+        </div>
+        <div class="field"><span class="k">Instruction — “studio light, plain backdrop”</span></div>
+        <div>
+          <div class="btn btn-black">Generate</div>
+          <p class="small" style="text-align:center;margin-top:11px">Estimated cost shown before generating</p>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item on"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 06 PROVIDERS -->
+  <div class="wrap"><div class="cap"><b>06</b> &nbsp;AI Providers · BYOK</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="h-title">Providers</div><div class="circle-btn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div></div>
+        <p class="small">Your own API keys, encrypted on the server. Never shown again, never sent from the app.</p>
+        <div class="list">
+          <div class="li"><div class="badge">F</div><div class="grow"><div class="name">FASHN AI</div><div class="desc"><span class="dot-live"></span>Virtual try-on · ••••8f2a</div></div><div class="switch on"></div></div>
+          <div class="li"><div class="badge">G</div><div class="grow"><div class="name">Gemini</div><div class="desc"><span class="dot-live"></span>Image editing · ••••41cd</div></div><div class="switch on"></div></div>
+          <div class="li"><div class="badge">O</div><div class="grow"><div class="name">OpenAI</div><div class="desc">Image editing · Not connected</div></div><div class="switch"></div></div>
+          <div class="li"><div class="badge">R</div><div class="grow"><div class="name">Replicate</div><div class="desc">Hosted models · Not connected</div></div><div class="switch"></div></div>
+        </div>
+        <p class="small">✓&ensp;Connection test passed — models loaded.</p>
+        <div class="btn btn-line">Test connection</div>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 07 PROGRESS -->
+  <div class="wrap"><div class="cap"><b>07</b> &nbsp;Generating</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="h-title">Generating</div><div class="circle-btn"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></div></div>
+        <div class="ring"><div class="in"><div class="pct">68%</div><div class="st">Fitting garment</div></div></div>
+        <div class="steps">
+          <div class="step done"><span class="m">✓</span>Images validated</div>
+          <div class="step done"><span class="m">✓</span>Accepted by FASHN AI</div>
+          <div class="step now"><span class="m">3</span>Generating try-on</div>
+          <div class="step"><span class="m">4</span>Quality check &amp; save</div>
+        </div>
+        <p class="small">Leave anytime — generation continues in the background. We'll notify you when it's ready.</p>
+        <div class="btn btn-soft">Cancel</div>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item on"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 08 RESULT -->
+  <div class="wrap"><div class="cap"><b>08</b> &nbsp;Result</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="h-title">Result</div><div class="circle-btn"><svg viewBox="0 0 24 24"><path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.9 5 5 7.6 5c1.8 0 3.4 1 4.4 2.5C13 6 14.6 5 16.4 5 19 5 21 6.9 21 9.6c0 3.7-3 6.9-9 10.9z"/></svg></div></div>
+        <div class="compare">
+          <div class="img" style="height:322px;border-radius:0">Generated result<div style="font-size:10.5px">Drag to compare</div></div>
+          <span class="tag" style="left:12px">BEFORE</span><span class="tag" style="right:12px">AFTER</span>
+          <div class="bar"></div><div class="knob">⇔</div>
+        </div>
+        <div class="chips"><span class="chip on">Identity preserved</span><span class="chip">FASHN AI</span><span class="chip">High · 3:4</span></div>
+        <div class="row">
+          <div class="btn btn-line" style="flex:1">Regenerate</div>
+          <div class="btn btn-black" style="flex:1">Save</div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 09 GALLERY -->
+  <div class="wrap"><div class="cap"><b>09</b> &nbsp;Gallery</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="top"><div class="h-title">Gallery</div><div class="circle-btn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></div></div>
+        <div class="chips"><span class="chip on">All</span><span class="chip">Projects</span><span class="chip">Favourites</span><span class="chip">By model</span></div>
+        <div class="grid3">
+          <div class="img" style="height:104px;border-radius:14px"></div><div class="img" style="height:104px;border-radius:14px"></div><div class="img" style="height:104px;border-radius:14px"></div>
+          <div class="img" style="height:104px;border-radius:14px"></div><div class="img" style="height:104px;border-radius:14px"></div><div class="img" style="height:104px;border-radius:14px"></div>
+          <div class="img" style="height:104px;border-radius:14px"></div><div class="img" style="height:104px;border-radius:14px"></div><div class="img" style="height:104px;border-radius:14px"></div>
+        </div>
+        <div>
+          <div class="micro" style="margin-bottom:8px">Project</div>
+          <div class="name">Spring catalogue</div>
+          <div class="desc">18 generations · 3 models · 9 products</div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 10 SETTINGS -->
+  <div class="wrap"><div class="cap"><b>10</b> &nbsp;Settings</div>
+    <div class="phone"><div class="island"></div><div class="status"><span>9:41</span><span>5G ▂▄▆</span></div>
+      <div class="body">
+        <div class="h-title">Settings</div>
+        <div class="li" style="border-bottom:1px solid var(--line);padding-top:2px">
+          <div class="avatar" style="width:44px;height:44px;font-size:15px">B</div>
+          <div class="grow"><div class="name">Bishal Aryal</div><div class="desc">Account &amp; profile</div></div>
+          <span style="color:var(--faint)">›</span>
+        </div>
+        <div class="list" style="border-top:none">
+          <div class="li"><div class="grow"><div class="name">AI providers</div><div class="desc">2 connected · Default FASHN AI</div></div><span style="color:var(--faint)">›</span></div>
+          <div class="li"><div class="grow"><div class="name">Generation defaults</div><div class="desc">High · 3:4 · Identity check on</div></div><span style="color:var(--faint)">›</span></div>
+          <div class="li"><div class="grow"><div class="name">Quality &amp; storage</div><div class="desc">Originals kept · Wi-Fi uploads</div></div><span style="color:var(--faint)">›</span></div>
+          <div class="li"><div class="grow"><div class="name">Privacy</div><div class="desc">Retention, export, delete data</div></div><span style="color:var(--faint)">›</span></div>
+          <div class="li"><div class="grow"><div class="name">About</div><div class="desc">Version · Licences · Support</div></div><span style="color:var(--faint)">›</span></div>
+        </div>
+        <p class="small">Deleting your account removes models, products, results and stored provider keys.</p>
+      </div>
+      <div class="nav">
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</div>
+        <div class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Models</div>
+        <div class="item"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>Try-On</div>
+        <div class="item"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Gallery</div>
+        <div class="item on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>Settings</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  <b>Typography</b> — Inter for all UI (400/500/600, tight −0.03em display tracking), Instrument Serif italic only for single-word editorial accents. On Android this maps to Inter via downloadable fonts with Roboto fallback; web uses the same pairing.<br>
+  <b>Colour</b> — monochrome only: black, white, soft grey. No brand colour competing with garment photography. Full tokens, spacing, states and accessibility rules: <b>docs/DESIGN_SYSTEM.md</b> · <b>docs/UI_UX_SPECIFICATION.md</b> · <b>docs/SCREEN_SPECIFICATIONS.md</b>.<br>
+  Step 1 design artifact only — no application code, no fake AI results.
+</footer>
+
+</body>
+</html>

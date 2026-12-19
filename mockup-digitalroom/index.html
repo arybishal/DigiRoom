@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DigitalRoom — App Mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}body{font-family:Inter,system-ui,sans-serif;background:#F2F2F0;color:#0A0A0A;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1280px;margin:auto;padding:56px 28px 80px}
+.kicker{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#8a8a86;font-weight:600}
+h1{font-size:clamp(38px,6vw,68px);letter-spacing:-.04em;line-height:1.02;margin:14px 0}h1 em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400}
+.sub{color:#555;max-width:720px;line-height:1.65;font-size:16px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:34px 0 8px}
+.flow b{background:#0A0A0A;color:#fff;padding:9px 16px;border-radius:99px;font-size:13px;font-weight:600}
+.flow span{color:#999}.flow i{font-style:normal;background:#fff;border:1px solid #e3e3df;padding:9px 16px;border-radius:99px;font-size:13px}
+h2{font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:#8a8a86;margin:56px 0 20px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:30px}
+figure{text-align:center}figcaption{margin-top:14px;font-size:13px;color:#555}figcaption b{color:#0A0A0A;display:block;font-size:14px}
+.phone{width:272px;height:560px;margin:auto;background:#fff;border:1px solid #e0e0db;border-radius:38px;padding:16px 16px 12px;text-align:left;box-shadow:0 18px 44px rgba(0,0,0,.07);display:flex;flex-direction:column;overflow:hidden}
+.notch{width:74px;height:5px;background:#0A0A0A;border-radius:99px;margin:0 auto 14px;opacity:.9}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.logo{font-weight:800;letter-spacing:-.03em;font-size:16px}.logo em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400}
+.avatar{width:30px;height:30px;border-radius:50%;background:#0A0A0A;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.brand{display:flex;align-items:center;gap:8px;border:1px solid #e6e6e1;border-radius:99px;padding:6px 12px 6px 7px;font-size:12px;font-weight:600;width:max-content}
+.dot{width:20px;height:20px;border-radius:50%;background:#506930;color:#fff;display:grid;place-items:center;font-size:10px}
+h3{font-size:21px;letter-spacing:-.03em;line-height:1.15;margin:12px 0 4px}h3 em{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400}
+.mut{color:#8a8a86;font-size:12px;line-height:1.5}
+.row{display:flex;gap:8px}.card{border:1px solid #e8e8e3;border-radius:16px;padding:12px;flex:1}
+.card small{color:#8a8a86;font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+.big{font-size:22px;font-weight:800;letter-spacing:-.03em;margin:3px 0}.up{color:#2e7d32;font-size:11px;font-weight:700}
+.sec{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8a8a86;margin:16px 0 8px}
+.item{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #f0f0ec}
+.ic{width:34px;height:34px;border-radius:11px;background:#F2F2F0;display:grid;place-items:center;font-size:15px;flex:none}
+.item b{font-size:13px;display:block}.item span{font-size:11px;color:#8a8a86}
+.pill{margin-left:auto;font-size:10px;font-weight:700;padding:4px 9px;border-radius:99px;background:#F2F2F0;white-space:nowrap}
+.pill.dark{background:#0A0A0A;color:#fff}.pill.green{background:#e7f0e2;color:#2e5b1e}.pill.amber{background:#fdf0dc;color:#8a5a00}
+.btn{background:#0A0A0A;color:#fff;text-align:center;padding:13px;border-radius:99px;font-weight:600;font-size:13px;margin-top:12px}
+.btn.ghost{background:#fff;color:#0A0A0A;border:1px solid #ddd}
+.tabs{margin-top:auto;display:flex;justify-content:space-around;border-top:1px solid #eee;padding-top:10px;font-size:18px;color:#b5b5b0}
+.tabs b{color:#0A0A0A}.tabs div{text-align:center;font-size:9px;font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.chip{font-size:11px;font-weight:600;border:1px solid #e3e3df;padding:6px 11px;border-radius:99px}.chip.on{background:#0A0A0A;color:#fff;border-color:#0A0A0A}
+.ph{border:1.5px dashed #cfcfc9;border-radius:16px;background:#FAFAF8;display:grid;place-items:center;color:#9a9a94;font-size:11px;text-align:center;padding:14px;line-height:1.5}
+.bar{height:6px;background:#eee;border-radius:99px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:#0A0A0A;border-radius:99px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:11px}
+.cal div{padding:7px 0;border-radius:9px;background:#FAFAF8}.cal .on{background:#0A0A0A;color:#fff;font-weight:700}.cal .has{box-shadow:inset 0 -3px 0 #506930;font-weight:700}
+.txt{font-size:12.5px;line-height:1.65;color:#333}.txt b{color:#0A0A0A}
+.toggle{margin-left:auto;width:36px;height:21px;border-radius:99px;background:#0A0A0A;position:relative;flex:none}.toggle:after{content:"";position:absolute;right:3px;top:3px;width:15px;height:15px;background:#fff;border-radius:50%}
+.toggle.off{background:#ddd}.toggle.off:after{right:auto;left:3px}
+.web{background:#fff;border:1px solid #e0e0db;border-radius:22px;overflow:hidden;display:flex;box-shadow:0 18px 44px rgba(0,0,0,.07);text-align:left}
+.side{width:210px;border-right:1px solid #eee;padding:20px 14px;flex:none}.side a{display:block;padding:8px 11px;border-radius:10px;font-size:13px;color:#555;text-decoration:none;font-weight:500}
+.side a.on{background:#0A0A0A;color:#fff}.side .sec{margin:16px 11px 6px}
+.main{flex:1;padding:24px;min-width:0}
+@media(max-width:760px){.side{display:none}}
+.note{margin-top:44px;color:#8a8a86;font-size:13px;line-height:1.7;max-width:760px}
+</style></head><body><div class="wrap">
+<div class="kicker">DigitalRoom · Product Blueprint V2 · Mockup</div>
+<h1>One room for your<br>whole <em>marketing.</em></h1>
+<p class="sub">AI content, image &amp; fashion try-on, WordPress, social media, calendar, SEO, campaigns, analytics, brands and automation — Android first, web later. Modern minimalist: black, white, soft grey, Inter. Sample data shown with your own brands.</p>
+<div class="flow"><b>Brand</b><span>→</span><i>AI create</i><span>→</span><i>Writing rules</i><span>→</span><i>Approve</i><span>→</span><i>Schedule</i><span>→</span><b>Publish</b><span>→</span><i>Analytics</i></div>
+
+<h2>Android app — 12 screens</h2>
+<div class="grid">
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Digital<em>Room</em></div><div class="avatar">B</div></div>
+<div class="brand"><span class="dot">B</span> ButtonBlank ▾</div>
+<h3>Good morning.<br>3 posts go out <em>today.</em></h3>
+<div class="row" style="margin-top:12px"><div class="card"><small>Reach · 7d</small><div class="big">48.2k</div><div class="up">↑ 12.4%</div></div><div class="card"><small>Published</small><div class="big">26</div><div class="up">↑ 6 this week</div></div></div>
+<div class="sec">Needs you</div>
+<div class="item"><div class="ic">✓</div><div><b>2 approvals waiting</b><span>Instagram · WordPress</span></div><span class="pill amber">Review</span></div>
+<div class="item"><div class="ic">◷</div><div><b>Next post 6:30 PM</b><span>Instagram Reel · Dubai time</span></div></div>
+<div class="item"><div class="ic">⚠</div><div><b>Threads token expiring</b><span>Reconnect in 4 days</span></div><span class="pill">Fix</span></div>
+<div class="tabs"><div><b>⌂</b><br>Home</div><div>＋<br>Create</div><div>▦<br>Calendar</div><div>▤<br>Assets</div><div>◉<br>Workspace</div></div></div>
+<figcaption><b>1 · Dashboard</b>Brand switcher, today’s queue, approvals, alerts</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Create</div><div class="avatar">B</div></div>
+<h3>What are we<br>making <em>today?</em></h3>
+<div class="item"><div class="ic">✎</div><div><b>Article / blog post</b><span>AI draft with your writing rules</span></div></div>
+<div class="item"><div class="ic">◎</div><div><b>Social post</b><span>Caption + image, all platforms</span></div></div>
+<div class="item"><div class="ic">▣</div><div><b>AI image</b><span>Product shots, posters, thumbnails</span></div></div>
+<div class="item"><div class="ic">♡</div><div><b>Fashion try-on</b><span>Model + garment → photo</span></div><span class="pill dark">Studio</span></div>
+<div class="item"><div class="ic">↗</div><div><b>Campaign</b><span>One idea → every channel</span></div></div>
+<div class="sec">Recent drafts</div>
+<div class="item"><div class="ic">✎</div><div><b>Horn blanks buying guide</b><span>Edited 2h ago</span></div><span class="pill">Draft</span></div>
+<div class="tabs"><div>⌂<br>Home</div><div><b>＋</b><br>Create</div><div>▦<br>Calendar</div><div>▤<br>Assets</div><div>◉<br>Workspace</div></div></div>
+<figcaption><b>2 · Create hub</b>Every content type from one place</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Content Studio</div><span class="pill green">Rules applied</span></div>
+<h3 style="font-size:18px">How to choose natural horn button blanks</h3>
+<p class="txt">Buffalo horn blanks give button makers a <b>consistent grain</b> and natural finish that plastic cannot match…</p>
+<div class="sec">AI assistant</div>
+<div class="chips"><span class="chip on">Improve</span><span class="chip">Shorten</span><span class="chip">SEO title</span><span class="chip">Translate</span></div>
+<div class="card"><small>SEO score</small><div class="big">86<span style="font-size:13px;color:#999">/100</span></div><div class="bar"><i style="width:86%"></i></div><span class="mut">Keyword in title ✓ · Meta missing</span></div>
+<div class="btn">Send for approval</div><div class="btn ghost">Publish to WordPress</div>
+<div class="tabs"><div>⌂<br>Home</div><div><b>＋</b><br>Create</div><div>▦<br>Calendar</div><div>▤<br>Assets</div><div>◉<br>Workspace</div></div></div>
+<figcaption><b>3 · AI Content Studio</b>Editor + AI + SEO check + WordPress publish</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Writing Rules</div><span class="pill dark">Brand level</span></div>
+<h3>Your voice,<br><em>every time.</em></h3>
+<div class="item"><div><b>Simple English, short sentences</b><span>Brand rule</span></div><div class="toggle"></div></div>
+<div class="item"><div><b>Never say “finished buttons”</b><span>We sell blanks only</span></div><div class="toggle"></div></div>
+<div class="item"><div><b>No yellowish / AI-looking words</b><span>“delve”, “tapestry” banned</span></div><div class="toggle"></div></div>
+<div class="item"><div><b>SEO: keyword in first 100 words</b><span>Article rule</span></div><div class="toggle"></div></div>
+<div class="item"><div><b>Hashtags max 5 on Instagram</b><span>Platform rule</span></div><div class="toggle off"></div></div>
+<div class="card" style="margin-top:12px"><small>Conflict check</small><p class="txt" style="margin-top:4px">No contradictions. Rules compile before every generation.</p></div>
+<div class="btn">Test with sample</div></div>
+<figcaption><b>4 · Writing Rules Engine</b>Brand voice enforced, conflicts surfaced</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Fashion Studio</div><span class="pill">FASHN · BYOK</span></div>
+<div class="row"><div class="ph" style="flex:1;height:150px">MODEL<br>photo</div><div class="ph" style="flex:1;height:150px">GARMENT<br>photo</div></div>
+<div class="chips"><span class="chip on">Try-on</span><span class="chip">Product → model</span><span class="chip">Background</span></div>
+<div class="ph" style="height:150px">RESULT PREVIEW<br><span>labelled placeholder — no fake AI image</span></div>
+<div class="btn">Generate · est. 1 credit</div>
+<p class="mut" style="text-align:center;margin-top:8px">Identity + garment preservation checked before save</p>
+<div class="tabs"><div>⌂<br>Home</div><div><b>＋</b><br>Create</div><div>▦<br>Calendar</div><div>▤<br>Assets</div><div>◉<br>Workspace</div></div></div>
+<figcaption><b>5 · Fashion Studio</b>Original try-on module, preserved</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Social Composer</div><span class="pill amber">Approval mode</span></div>
+<div class="chips"><span class="chip on">Instagram</span><span class="chip on">Facebook</span><span class="chip">Threads</span><span class="chip">LinkedIn</span><span class="chip">X</span></div>
+<p class="txt">Natural horn, honest craft. Our buffalo blanks, ready for your next collection. 🤍</p>
+<div class="ph" style="height:120px;margin:12px 0">IMAGE / REEL<br>from Asset Library</div>
+<div class="item"><div><b>Schedule</b><span>Today 6:30 PM · Asia/Dubai</span></div><span class="pill">Change</span></div>
+<div class="item"><div><b>X link post cost</b><span>Link posts cost more on X</span></div><span class="pill amber">Heads-up</span></div>
+<div class="btn">Send for approval</div></div>
+<figcaption><b>6 · Social Media Manager</b>8 platforms, per-platform rules &amp; costs</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Calendar</div><span class="pill">December</span></div>
+<div class="cal"><div>S</div><div>M</div><div>T</div><div>W</div><div>T</div><div>F</div><div>S</div>
+<div>14</div><div class="has">15</div><div>16</div><div class="has">17</div><div>18</div><div class="on">19</div><div class="has">20</div>
+<div>21</div><div class="has">22</div><div>23</div><div>24</div><div class="has">25</div><div>26</div><div>27</div></div>
+<div class="sec">Today · 19 Dec</div>
+<div class="item"><div class="ic">◎</div><div><b>6:30 PM · Instagram Reel</b><span>ButtonBlank · approved</span></div><span class="pill green">Queued</span></div>
+<div class="item"><div class="ic">W</div><div><b>8:00 PM · WordPress article</b><span>DinosaursFacts</span></div><span class="pill">Draft</span></div>
+<div class="item"><div class="ic">in</div><div><b>9:00 PM · LinkedIn post</b><span>Needs approval</span></div><span class="pill amber">Review</span></div>
+<div class="tabs"><div>⌂<br>Home</div><div>＋<br>Create</div><div><b>▦</b><br>Calendar</div><div>▤<br>Assets</div><div>◉<br>Workspace</div></div></div>
+<figcaption><b>7 · Content Calendar</b>All brands, all channels, your timezone</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Approvals</div><span class="pill amber">2 waiting</span></div>
+<h3>Nothing publishes<br>without <em>your yes.</em></h3>
+<div class="card" style="margin-top:12px"><small>Instagram · ButtonBlank</small><p class="txt" style="margin:6px 0">“Natural horn, honest craft…” + Reel</p><div class="row"><div class="btn" style="flex:1;margin:0">Approve</div><div class="btn ghost" style="flex:1;margin:0">Edit</div></div></div>
+<div class="card" style="margin-top:10px"><small>WordPress · DinosaursFacts</small><p class="txt" style="margin:6px 0">“T. rex bite force, explained simply”</p><div class="row"><div class="btn" style="flex:1;margin:0">Approve</div><div class="btn ghost" style="flex:1;margin:0">Edit</div></div></div>
+<p class="mut" style="margin-top:12px">Edited after approval? Approval resets automatically.</p></div>
+<figcaption><b>8 · Approval Queue</b>Manual / approval / auto — you choose</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">SEO Studio</div><span class="pill">Search Console</span></div>
+<div class="row"><div class="card"><small>Clicks · 28d</small><div class="big">1,284</div><div class="up">↑ 18%</div></div><div class="card"><small>Avg position</small><div class="big">14.6</div><div class="up">↑ 3.2</div></div></div>
+<div class="sec">Top queries</div>
+<div class="item"><div><b>horn button blanks wholesale</b><span>Pos 6 · CTR 4.1%</span></div><span class="pill green">Rising</span></div>
+<div class="item"><div><b>buffalo horn buttons supplier</b><span>Pos 11 · CTR 2.3%</span></div></div>
+<div class="item"><div><b>natural button blanks</b><span>Pos 19 · CTR 1.1%</span></div><span class="pill amber">Improve</span></div>
+<div class="btn ghost">AI: suggest article for gap</div></div>
+<figcaption><b>9 · SEO Studio</b>Real Search Console data, content gaps</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Analytics</div><span class="pill">Last 7 days</span></div>
+<div class="card"><small>Total reach</small><div class="big">48,210</div><div class="bar"><i style="width:72%"></i></div><span class="mut">Instagram 31k · Facebook 12k · WordPress 5k</span></div>
+<div class="sec">Best post</div>
+<div class="item"><div class="ic">◎</div><div><b>Horn blank making Reel</b><span>18.4k views · 912 saves</span></div><span class="pill green">Top</span></div>
+<div class="item"><div class="ic">W</div><div><b>Buying guide article</b><span>2.1k reads · 38 quote clicks</span></div></div>
+<p class="mut" style="margin-top:10px">Verified metrics solid · estimates always labelled.</p>
+<div class="tabs"><div><b>⌂</b><br>Home</div><div>＋<br>Create</div><div>▦<br>Calendar</div><div>▤<br>Assets</div><div>◉<br>Workspace</div></div></div>
+<figcaption><b>10 · Analytics &amp; Reporting</b>What worked, per brand &amp; channel</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Brands</div><span class="pill dark">＋ New</span></div>
+<div class="item"><div class="ic" style="background:#506930;color:#fff">B</div><div><b>ButtonBlank</b><span>buttonblank.com · 5 channels</span></div><span class="pill green">Active</span></div>
+<div class="item"><div class="ic">🦕</div><div><b>DinosaursFacts</b><span>WordPress · SEO</span></div></div>
+<div class="item"><div class="ic">▤</div><div><b>BestFreePDFTools</b><span>WordPress · 59 tools</span></div></div>
+<div class="sec">Brand kit</div>
+<div class="row"><div class="card" style="text-align:center"><div class="big" style="color:#506930">●</div><small>#506930</small></div><div class="card" style="text-align:center"><div class="big">Aa</div><small>Inter</small></div><div class="card" style="text-align:center"><div class="big">✎</div><small>Voice rules</small></div></div>
+<p class="mut" style="margin-top:12px">Each brand isolated: own accounts, rules, assets, permissions.</p></div>
+<figcaption><b>11 · Brand Manager</b>Many brands, zero mix-ups</figcaption></figure>
+
+<figure><div class="phone"><div class="notch"></div><div class="top"><div class="logo">Automation</div><span class="pill green">On</span></div>
+<h3 style="font-size:18px">New product →<br><em>everywhere.</em></h3>
+<div class="item"><div class="ic">1</div><div><b>Trigger</b><span>New product added</span></div></div>
+<div class="item"><div class="ic">2</div><div><b>AI writes</b><span>Article + 3 captions (brand rules)</span></div></div>
+<div class="item"><div class="ic">3</div><div><b>AI image</b><span>Try-on photo generated</span></div></div>
+<div class="item"><div class="ic">4</div><div><b>You approve</b><span>Nothing posts without this</span></div><span class="pill amber">Gate</span></div>
+<div class="item"><div class="ic">5</div><div><b>Publish + schedule</b><span>WordPress · IG · FB · LinkedIn</span></div></div>
+<div class="btn ghost">View run history</div></div>
+<figcaption><b>12 · Automation Studio</b>Workflows with approval gates &amp; cost caps</figcaption></figure>
+
+</div>
+
+<h2>Web app — later (same account, bigger screen)</h2>
+<div class="web"><div class="side"><div class="logo" style="padding:0 11px 8px">Digital<em>Room</em></div>
+<a class="on">Dashboard</a><a>Content Studio</a><a>Image Studio</a><a>Fashion Studio</a>
+<div class="sec">Publish</div><a>WordPress</a><a>Social Media</a><a>Calendar</a>
+<div class="sec">Grow</div><a>SEO Studio</a><a>Campaigns</a><a>Research</a><a>Analytics</a><a>Automation</a>
+<div class="sec">Manage</div><a>Brands</a><a>Assets</a><a>Integrations</a><a>Settings</a></div>
+<div class="main"><div class="brand"><span class="dot">B</span> ButtonBlank ▾</div>
+<h3 style="font-size:26px">This week at a <em>glance.</em></h3>
+<div class="row" style="margin-top:14px"><div class="card"><small>Reach</small><div class="big">48.2k</div><div class="up">↑ 12.4%</div></div><div class="card"><small>Posts published</small><div class="big">26</div><div class="up">↑ 6</div></div><div class="card"><small>WordPress clicks</small><div class="big">1,284</div><div class="up">↑ 18%</div></div><div class="card"><small>Approvals</small><div class="big">2</div><span class="mut">waiting on you</span></div></div>
+<div class="sec">Publishing queue</div>
+<div class="item"><div class="ic">◎</div><div><b>Instagram Reel — horn blank making</b><span>Today 6:30 PM Dubai</span></div><span class="pill green">Approved</span></div>
+<div class="item"><div class="ic">W</div><div><b>WordPress — buying guide article</b><span>Tomorrow 9:00 AM</span></div><span class="pill amber">Needs approval</span></div>
+<div class="item"><div class="ic">in</div><div><b>LinkedIn — supplier story</b><span>Fri 10:00 AM</span></div><span class="pill">Scheduled</span></div>
+</div></div>
+
+<p class="note"><b>How it works:</b> connect your brand + accounts once (WordPress, Instagram, Facebook, Threads, LinkedIn, Pinterest, TikTok, YouTube, X) and your own AI keys (FASHN, Gemini, OpenAI, Replicate). DigitalRoom creates content in your voice, you approve, it schedules and publishes, then shows what worked. Publishing modes: manual, approval-based, or automatic per brand — always with safety caps. Mockup only: sample numbers, labelled image placeholders, no fake AI results.</p>
+</div></body></html>
