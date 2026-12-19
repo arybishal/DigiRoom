@@ -227,6 +227,10 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("dm", "DM Scripts", Icons.Filled.MarkChatRead, "Social Media", "dm message sales script instagram facebook whatsapp", Sub.DmScripts),
     ToolDef("bulk", "Bulk Schedule", Icons.Filled.PlaylistAdd, "Social Media", "bulk schedule csv import queue many posts", Sub.BulkSchedule),
     ToolDef("trends", "Trends", Icons.Filled.Whatshot, "Social Media", "trend tracker viral sound format", Sub.Trends),
+    // v0.9.3 platform Reposters (ReposterTools.kt) — first tools in the
+    // Instagram/Facebook categories, so those sections now appear.
+    ToolDef("ig-reposter", "Instagram Reposter", Icons.Filled.Repeat, "Instagram", "instagram reposter repost reel credit caption queue share", Sub.ReposterTool("ig-reposter")),
+    ToolDef("fb-reposter", "Facebook Reposter", Icons.Filled.Repeat, "Facebook", "facebook reposter repost reel video credit caption queue share page", Sub.ReposterTool("fb-reposter")),
     // WordPress + Content
     ToolDef("blog", "Blog Writer", Icons.Filled.Article, "WordPress", "blog article wordpress seo website", Sub.BlogNew),
     ToolDef("repurpose", "Repurpose", Icons.Filled.Recycling, "Social Media", "repurpose carousel thread reel convert", Sub.Repurpose),
@@ -234,7 +238,19 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("email", "Email", Icons.Filled.Email, "Content", "email campaign subject newsletter", Sub.EmailWriter),
     ToolDef("plagiarism", "Plagiarism Check", Icons.Filled.FactCheck, "Content", "plagiarism checker originality duplicate similarity copy check article", Sub.PlagiarismChecker),
     ToolDef("shortener", "URL Shortener", Icons.Filled.Link, "Marketing", "url shortener short link tinyurl is.gd v.gd qr", Sub.UrlShortener),
-    ToolDef("whatsapp", "WhatsApp", Icons.Filled.Forum, "WhatsApp", "whatsapp broadcast message chat", Sub.WhatsAppWriter),
+    ToolDef("whatsapp", "WhatsApp Broadcast", Icons.Filled.Forum, "WhatsApp", "whatsapp broadcast message writer chat ai", Sub.WhatsAppWriter),
+    // v0.9.3 WhatsApp category (WhatsAppTools.kt; broadcast above stays the
+    // one broadcast writer — no duplicates)
+    ToolDef("wa-link", "WhatsApp Link", Icons.Filled.Link, "WhatsApp", "whatsapp link generator wa.me chat link prefilled message click to chat", Sub.WhatsAppTool("wa-link")),
+    ToolDef("wa-qr", "WhatsApp QR", Icons.Filled.QrCode2, "WhatsApp", "whatsapp qr code chat scan shop counter poster", Sub.WhatsAppTool("wa-qr")),
+    ToolDef("wa-catalog", "Catalog Message", Icons.Filled.Storefront, "WhatsApp", "whatsapp catalog product list price message shop menu", Sub.WhatsAppTool("wa-catalog")),
+    ToolDef("wa-order-form", "Order Form", Icons.Filled.ShoppingCart, "WhatsApp", "whatsapp order form link checkout buy message template", Sub.WhatsAppTool("wa-order-form")),
+    ToolDef("wa-auto-reply", "Auto-reply", Icons.Filled.Reply, "WhatsApp", "whatsapp auto reply templates quick replies greeting away message business", Sub.WhatsAppTool("wa-auto-reply")),
+    ToolDef("wa-status", "Status Captions", Icons.Filled.ChatBubble, "WhatsApp", "whatsapp status caption maker story offer new arrival", Sub.WhatsAppTool("wa-status")),
+    ToolDef("wa-group-invite", "Group Invite", Icons.Filled.Groups, "WhatsApp", "whatsapp group invite message link join community", Sub.WhatsAppTool("wa-group-invite")),
+    ToolDef("wa-payment-reminder", "Payment Reminder", Icons.Filled.Payments, "WhatsApp", "whatsapp payment reminder due amount invoice collect money", Sub.WhatsAppTool("wa-payment-reminder")),
+    ToolDef("wa-appointment", "Appointment Reminder", Icons.Filled.Schedule, "WhatsApp", "whatsapp appointment reminder confirm reschedule booking salon clinic", Sub.WhatsAppTool("wa-appointment")),
+    ToolDef("wa-faq", "FAQ Reply Bank", Icons.Filled.MarkChatRead, "WhatsApp", "whatsapp faq reply bank saved answers questions customer support", Sub.WhatsAppTool("wa-faq")),
     ToolDef("drafts", "Drafts", Icons.Filled.Edit, "WordPress", "draft editor write", Sub.Editor(null)),
     ToolDef("templates", "Templates", Icons.Filled.Description, "WordPress", "template article", Sub.Templates),
     ToolDef("campaign", "Campaign", Icons.Filled.Campaign, "Marketing", "campaign idea", Sub.Campaign),
@@ -250,7 +266,7 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("invoices", "Invoices", Icons.Filled.ReceiptLong, "Business", "invoice quotation bill client payment", Sub.Invoices),
     // AI Tools (renamed from AI Studio in v0.9.1; ids unchanged) + YouTube
     ToolDef("image", "AI Image", Icons.Filled.Image, "AI Tools", "image generate poster studio batch", Sub.ImageStudio()),
-    ToolDef("thumbnail", "Thumbnail", Icons.Filled.SmartDisplay, "YouTube", "youtube thumbnail title 16:9 video", Sub.ImageStudio("Thumbnail")),
+    ToolDef("thumbnail", "AI YouTube Thumbnail Generator", Icons.Filled.SmartDisplay, "YouTube", "ai youtube thumbnail generator title 16:9 1280x720 video characters host product", Sub.ImageStudio("Thumbnail")),
     ToolDef("product", "Product Photo", Icons.Filled.PhotoCamera, "AI Tools", "product photo enhancer poster background", Sub.ImageStudio("Product")),
     ToolDef("arena", "Model Arena", Icons.Filled.Compare, "AI Tools", "model arena compare gemini openai groq", Sub.Arena),
     ToolDef("voice", "Voice", Icons.Filled.Mic, "Content", "voice note speech transcript caption blog", Sub.Voice),
@@ -360,7 +376,7 @@ fun rememberAiRunner(d: AppData, toast: (String) -> Unit):
 fun NoKeyCard(d: AppData, goWorkspace: () -> Unit) {
     val provider = d.defaultTextProvider
     CardBox(Modifier.fillMaxWidth()) {
-        Text("AI not connected yet", fontWeight = FontWeight.SemiBold, color = Ink)
+        Text(loc("AI not connected yet"), fontWeight = FontWeight.SemiBold, color = Ink)
         Text("Add your $provider API key and pick a model in Workspace → AI providers, then come back. " +
             "Generation uses your own key — nothing is faked.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(10.dp))
@@ -533,7 +549,7 @@ fun ListToolScreen(
     Screen(title, onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("tool-list-$title")) {
             item(key = "tool-list-header-$title", contentType = "header") {
-                Text(intro, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Text(loc(intro), color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
                 inputs()
                 Spacer(Modifier.height(14.dp))
@@ -677,7 +693,7 @@ fun SectionToolScreen(
     Screen(title, onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("tool-section-$title")) {
             item(key = "tool-section-header-$title", contentType = "header") {
-                Text(intro, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Text(loc(intro), color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
                 inputs()
                 Spacer(Modifier.height(14.dp))

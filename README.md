@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>One room for your whole marketing.</strong><br>
-  An AI digital marketing hub for Android — 222 tools for social media,
+  An AI digital marketing hub for Android — 236 tools for social media,
   AI content, design, WordPress, jobs, PDFs and everyday work.
 </p>
 
@@ -18,7 +18,7 @@
 </p>
 
 > **Suggested GitHub repo description:**
-> AI digital marketing hub for Android — 222 tools: AI content & prompts,
+> AI digital marketing hub for Android — 236 tools: AI content & prompts,
 > social media, design makers, background remover, WordPress publishing,
 > CV maker, PDF tools, calculators. BYOK (Gemini/OpenAI/Groq/OpenRouter…),
 > on-device models, auto-updates via GitHub Releases.
@@ -145,7 +145,7 @@ fabricated stats", "simple words", "always end with a CTA".
 
 ---
 
-## The 222 tools, by category
+## The 236 tools, by category
 
 Every tool lives in exactly **one** category (no duplicates), is searchable
 from Create, and can be favourited with the heart at the top of the tool —
@@ -349,4 +349,4 @@ MiniLM: Apache-2.0; BEN2: MIT).
 
 ---
 
-<p align="center">Made by <strong>Bishal Aryal</strong> · DigiRoom v0.9.2</p>
+<p align="center">Made by <strong>Bishal Aryal</strong> · DigiRoom v0.9.3</p>

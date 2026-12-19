@@ -264,6 +264,9 @@ sealed interface Sub {
     data object UrlShortener : Sub
     data class AiTool(val toolId: String) : Sub // v0.9.1 AI Tools category
     data class Tool091(val toolId: String) : Sub // v0.9.1 Design + extra tools
+    data class WhatsAppTool(val toolId: String) : Sub // v0.9.3 WhatsApp category
+    data class ReposterTool(val toolId: String) : Sub // v0.9.3 IG/FB Reposter
+    data object Favourites : Sub // v0.9.3 favourites list (Home/Create top-bar heart)
 }
 
 // ---------- Favourite this tool (heart in the tool header) ----------
@@ -333,13 +336,23 @@ fun favouriteToolIdFor(sub: Sub?, tab: Tab): String? = when (sub) {
     Sub.Experience -> "experience"
     Sub.PlagiarismChecker -> "plagiarism"
     Sub.UrlShortener -> "shortener"
-    is Sub.PdfTool -> "pdf-" + sub.toolId
+    is Sub.PdfTool -> when (sub.toolId) {
+        "images2pdf" -> "pdf-images"
+        "pdf2images" -> "pdf-to-images"
+        else -> "pdf-" + sub.toolId
+    }
     is Sub.CalcTool -> sub.toolId
-    is Sub.DocTool -> sub.toolId
+    is Sub.DocTool -> when (sub.toolId) {
+        "proforma" -> "proforma-invoice"
+        "site-visit" -> "site-visit-report"
+        else -> sub.toolId
+    }
     is Sub.ExtraTool -> sub.toolId
     is Sub.AiTool -> sub.toolId
     is Sub.Tool091 -> sub.toolId
-    is Sub.TemplateEdit, is Sub.WpEdit, Sub.Logs -> null
+    is Sub.WhatsAppTool -> sub.toolId
+    is Sub.ReposterTool -> sub.toolId
+    is Sub.TemplateEdit, is Sub.WpEdit, Sub.Logs, Sub.Favourites -> null
 }
 
 /** Toggle one favourite + honest toast (shared by heart and Create long-press). */
@@ -350,9 +363,13 @@ fun toggleFavourite(tool: ToolDef, update: ((AppData) -> AppData) -> Unit, toast
         result = r
         data.copy(pinnedTools = next)
     }
+    // Toast in the current language too (display title only; id unchanged).
+    val shownTitle = localizedToolTitle(tool.title, AppLanguageState.value)
     toast(when (result) {
-        FavouriteToggle.Added -> "${tool.title} added to Home favourites"
-        FavouriteToggle.Removed -> "${tool.title} removed from Home favourites"
+        FavouriteToggle.Added -> localizedText("$shownTitle added to Home favourites",
+            AppLanguageState.value)
+        FavouriteToggle.Removed -> localizedText("$shownTitle removed from Home favourites",
+            AppLanguageState.value)
     })
 }
 
@@ -547,7 +564,9 @@ fun DigitalRoomApp() {
                 Sub.Websites -> WebsitesScreen(d, update, navigate, back, toast)
                 is Sub.WpEdit -> WpEditScreen(d, s.id, update, back, toast)
                 Sub.Fashion -> FashionScreen(d, update, back, toast)
-                is Sub.ImageStudio -> ImageStudioProScreen(d, update, navigate, back, toast, s.mode)
+                is Sub.ImageStudio -> if (s.mode == "Thumbnail")
+                    YoutubeThumbnailScreen(d, update, navigate, back, toast)
+                else ImageStudioProScreen(d, update, navigate, back, toast, s.mode)
                 Sub.Campaign -> CampaignScreen(d, update, back, toast)
                 is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, s.prefillMediaUri, update, back,
                     goWorkspace, toast, s.prefillMediaUris)
@@ -621,6 +640,9 @@ fun DigitalRoomApp() {
                 Sub.CaptionGen -> CaptionGenScreen(d, update, navigate, back, toast, goTab)
                 is Sub.AiTool -> AiToolScreen(s.toolId, d, update, back, goWorkspace, toast)
                 is Sub.Tool091 -> Tool091Screen(s.toolId, d, update, back, goWorkspace, toast)
+                is Sub.WhatsAppTool -> WhatsAppToolScreen(s.toolId, d, update, back, goWorkspace, toast)
+                is Sub.ReposterTool -> ReposterToolScreen(s.toolId, d, update, back, goWorkspace, toast)
+                Sub.Favourites -> FavouritesScreen(d, update, navigate, goTab, back, toast)
             }
         }
     }
@@ -991,7 +1013,9 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
  * tap to favourite this tool (filled black heart) / tap again to remove.
  * Favourites appear in Home's "Favourite tools" section near the top.
  */
-@Composable fun Screen(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+@Composable fun Screen(title: String, onBack: (() -> Unit)? = null,
+                        actions: @Composable RowScope.() -> Unit = {},
+                        content: @Composable ColumnScope.() -> Unit) {
     val favourite = LocalFavouriteTool.current
     Column(Modifier.fillMaxSize().background(Paper)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
@@ -1004,6 +1028,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                 letterSpacing = (-0.6).sp, color = Ink, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
+            actions()
             if (favourite != null) {
                 Spacer(Modifier.width(8.dp))
                 FavouriteHeartButton(favourite)
@@ -1060,13 +1085,13 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
     Box(Modifier.clip(RoundedCornerShape(50))
         .background(if (selected) Accent else Soft)
         .clickable { onClick() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        Text(loc(text), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             color = if (selected) OnAccent else Ink, maxLines = 1)
     }
 }
 
 @Composable fun SectionLabel(text: String, color: Color = Ink) {
-    Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = color,
+    Text(loc(text), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = color,
         letterSpacing = (-0.3).sp,
         modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))
 }
@@ -1083,8 +1108,8 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             Icon(icon, null, tint = Ink, modifier = Modifier.size(21.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
-            Text(subtitle, color = Muted, fontSize = 13.sp, lineHeight = 17.sp)
+            Text(loc(title), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
+            Text(loc(subtitle), color = Muted, fontSize = 13.sp, lineHeight = 17.sp)
         }
         if (trailing != null) {
             Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
@@ -1101,7 +1126,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
 
 @Composable fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
                    singleLine: Boolean = true, password: Boolean = false, minLines: Int = 1) {
-    OutlinedTextField(value, onChange, label = { Text(label) }, modifier = modifier.fillMaxWidth(),
+    OutlinedTextField(value, onChange, label = { Text(loc(label)) }, modifier = modifier.fillMaxWidth(),
         singleLine = singleLine, minLines = minLines, shape = RoundedCornerShape(20.dp),
         visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         colors = OutlinedTextFieldDefaults.colors(
@@ -1142,12 +1167,12 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
             Box(Modifier.clip(RoundedCornerShape(50))
                 .background(AccentSoft)
                 .padding(horizontal = 9.dp, vertical = 4.dp)) {
-                Text(pill, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Accent, maxLines = 1) }
+                Text(loc(pill), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Accent, maxLines = 1) }
         }
         Spacer(Modifier.weight(1f))
         Text(value, fontSize = 34.sp, fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.8).sp, color = Ink)
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Muted)
+        Text(loc(label), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Muted)
     }
 }
 
@@ -1183,7 +1208,8 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
  * one giant item while scrolling. Rows keyed by tool ids let the lazy
  * list recycle and keep the scroll anchor stable across back navigation.
  */
-/** Home module tiles translate; real tool titles stay English (tool content). */
+/** Tile label in the current language: module tiles via STR_TABLE,
+ *  every real tool title via localizedText (id stays English). */
 @Composable fun moduleTileLabel(t: ToolDef): String = when (t.id) {
     "module-calendar" -> tr("calendar")
     "module-approvals" -> tr("approvals")
@@ -1196,7 +1222,7 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
     "module-analytics" -> tr("analytics")
     "module-workspace" -> tr("workspace")
     "module-create" -> tr("create")
-    else -> t.title // module-seo and every real tool
+    else -> loc(t.title) // module-seo ("SEO") and every real tool
 }
 
 @Composable fun ToolTileRow(row: List<ToolDef>, pinned: Set<String> = emptySet(),
@@ -1265,6 +1291,11 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     Modifier.size(54.dp).clip(CircleShape).clickable { goTab(Tab.Create) },
                     contentScale = ContentScale.Crop)
                 Spacer(Modifier.weight(1f))
+                // v0.9.3: favourites list (all pinned tools, unlimited).
+                FavouritesTopBarButton(favRows.sumOf { it.size }, size = 54, bg = Card) {
+                    go(Sub.Favourites)
+                }
+                Spacer(Modifier.width(10.dp))
                 CircleButton(Icons.Filled.Apps, "Create", bg = Card, tint = Ink, size = 54) { goTab(Tab.Create) }
                 Spacer(Modifier.width(10.dp))
                 CircleButton(Icons.Filled.Notifications, "Approvals", bg = Card,
@@ -1411,17 +1442,25 @@ fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -
     // Filter+group ONCE per query change (was: full registry filter plus a
     // filter per category inside the LazyColumn content lambda on every
     // recomposition), pre-chunked into tile rows.
-    val grouped = remember(query) {
+    val langCode = AppLanguageState.value
+    val grouped = remember(query, langCode) {
         val visible = if (query.isBlank()) ToolRegistry else ToolRegistry.filter { t ->
             t.title.contains(query, true) || t.keywords.contains(query, true) ||
-                t.category.contains(query, true)
+                t.category.contains(query, true) ||
+                localizedToolTitle(t.title, langCode).contains(query, true) ||
+                categoryDisplayName(t.category, langCode).contains(query, true)
         }
         TOOL_CATEGORIES.mapNotNull { cat ->
             val tools = visible.filter { it.category == cat }
             if (tools.isEmpty()) null else cat to tools.chunked(4)
         }
     }
-    Screen(tr("create")) {
+    // v0.9.3: heart in the Create top bar opens the favourites list.
+    Screen(tr("create"), actions = {
+        FavouritesTopBarButton(favouriteTools(d.pinnedTools).size) {
+            go(Sub.Favourites)
+        }
+    }) {
         LazyColumn(state = rememberRestoredLazyListState("tab-create")) {
             item(key = "create-header", contentType = "header") {
                 Text(tr("what_making"), fontSize = 24.sp, fontWeight = FontWeight.Bold,
@@ -2519,143 +2558,6 @@ fun ImageSlot(label: String, uri: String?, modifier: Modifier, onClick: () -> Un
 val SOCIAL_PLATFORMS = listOf("Instagram", "Facebook", "TikTok", "YouTube",
     "Threads", "LinkedIn", "Pinterest", "X")
 
-data class PlatformGuide(val platform: String, val account: String, val steps: List<String>,
-                         val gates: String, val media: String, val url: String)
-
-val PLATFORM_GUIDES = listOf(
-    PlatformGuide("Instagram", "Instagram Business or Creator (professional) account. Personal accounts cannot post by API.",
-        listOf("Go to developers.facebook.com and create a Meta app (type: Business).",
-            "Add the Instagram product and choose Instagram Login.",
-            "Add permissions: instagram_business_basic and instagram_business_content_publish.",
-            "Connect your Instagram professional account to the app as a tester/admin.",
-            "Posting flow: create a media container, then call media_publish."),
-        "Your own account works with Standard Access. Posting for other people needs Meta App Review + Business Verification (Advanced Access). Long-lived tokens last 60 days and must be refreshed.",
-        "Images must be JPEG, max 8 MB, aspect ratio 4:5 to 1.91:1, hosted on a public URL. Reels are video.",
-        "https://developers.facebook.com"),
-    PlatformGuide("Facebook", "A Facebook Page you admin (not a personal profile).",
-        listOf("Go to developers.facebook.com and create a Meta app (type: Business).",
-            "Add Facebook Login and the Pages API.",
-            "Add permissions: pages_manage_posts and pages_read_engagement.",
-            "Connect the Page and get a Page access token.",
-            "Post with POST /{page-id}/feed (or /photos, /videos for media)."),
-        "Your own Page works with Standard Access. Other people's Pages need Meta App Review + Business Verification.",
-        "Photos/videos are uploaded to the Page or linked from a public URL. Scheduled posts can use Facebook's own scheduling.",
-        "https://developers.facebook.com"),
-    PlatformGuide("TikTok", "A TikTok creator account (any account can become a creator account in TikTok settings).",
-        listOf("Go to developers.tiktok.com and register a developer app.",
-            "Add Login Kit and the Content Posting API products.",
-            "Request scopes: video.publish (Direct Post) and/or video.upload (send to inbox as draft).",
-            "Set your redirect URI and connect your TikTok account.",
-            "Build the posting screen exactly as TikTok's audit rules require (see below)."),
-        "Until TikTok audits your app, Direct Post is private only (SELF_ONLY), private accounts only, max 5 users per 24 hours. The audit checks your in-app posting screen: creator info shown, privacy dropdown with no default, interaction toggles off by default, commercial-content disclosure. Upload-to-inbox drafts work without the full audit.",
-        "Video (MP4/MOV) or photo posts. Direct Post needs the video on a verified public URL or direct file upload in chunks.",
-        "https://developers.tiktok.com"),
-    PlatformGuide("YouTube", "A YouTube channel owned by the Google account that connects.",
-        listOf("Go to console.cloud.google.com and create a project.",
-            "Enable YouTube Data API v3.",
-            "Create OAuth 2.0 credentials and add scope: youtube.upload.",
-            "Connect the channel owner's Google account (an API key cannot upload).",
-            "Upload with videos.insert; schedule with privacyStatus=private + publishAt."),
-        "Google OAuth verification is needed for public use. In Testing mode, refresh tokens expire every 7 days. Since Nov 2026 unverified projects are no longer locked to private uploads.",
-        "Default quota allows about 100 uploads per day. Video files upload directly (resumable upload).",
-        "https://console.cloud.google.com"),
-    PlatformGuide("Threads", "A Threads profile linked to your Instagram account.",
-        listOf("Go to developers.facebook.com and create a Meta app.",
-            "Add the Threads API product.",
-            "Add permissions: threads_basic and threads_content_publish.",
-            "Connect your Threads profile and get a long-lived token.",
-            "Create a container, then publish it (same pattern as Instagram)."),
-        "Your own profile works with Standard Access; other people's profiles need Meta App Review.",
-        "Text, image or video posts; media must be on a public URL.",
-        "https://developers.facebook.com"),
-    PlatformGuide("LinkedIn", "A LinkedIn profile, or a Company Page you admin for organization posting.",
-        listOf("Go to developer.linkedin.com and create an app linked to your Company Page.",
-            "Add Sign In with LinkedIn and Share on LinkedIn products.",
-            "Request scope w_member_social (personal) or w_organization_social (Page, needs approval).",
-            "Connect your account and post via the Posts API."),
-        "Personal posting is self-serve. Organization/Page posting needs LinkedIn partner approval.",
-        "Text, image and video posts; media is uploaded to LinkedIn first.",
-        "https://developer.linkedin.com"),
-    PlatformGuide("Pinterest", "A Pinterest business account.",
-        listOf("Go to developers.pinterest.com and create an app.",
-            "Request scopes: boards:read, boards:write, pins:read, pins:write.",
-            "Connect your business account with OAuth.",
-            "Create Pins on a board with the Pins API."),
-        "Trial access first; standard access needs Pinterest app review.",
-        "Pins need an image (or video) and a destination link; images can be uploaded or linked.",
-        "https://developers.pinterest.com"),
-    PlatformGuide("X", "An X account with a paid API plan (posting is not free).",
-        listOf("Go to developer.x.com and create a project + app.",
-            "Enable OAuth 2.0 with scopes tweet.write, media.write, users.read, offline.access.",
-            "Connect your X account.",
-            "Upload media first, then create the post with the media id."),
-        "X API posting requires a paid tier (Basic or higher). Free tier is very limited/write-only for your own account.",
-        "Images/GIF/video upload via media endpoint; note links in posts cost more on X pricing.",
-        "https://developer.x.com")
-)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun HowToConnectSection() {
-    val context = LocalContext.current
-    var open by remember { mutableStateOf<String?>(null) }
-    SectionLabel("How to connect accounts")
-    Text("What each platform needs for direct API posting. Tap a platform to open its guide.",
-        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-    PLATFORM_GUIDES.forEach { g ->
-        val expanded = open == g.platform
-        CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { open = if (expanded) null else g.platform },
-                verticalAlignment = Alignment.CenterVertically) {
-                PlatformIcon(g.platform, 44)
-                Spacer(Modifier.width(12.dp))
-                Text(g.platform, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                    color = Ink, modifier = Modifier.weight(1f))
-                Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    if (expanded) "Collapse" else "Expand", tint = Muted)
-            }
-            AnimatedVisibility(expanded) {
-                Column(Modifier.padding(top = 12.dp)) {
-                    SOCIAL_SPECS[g.platform]?.let { spec ->
-                        Text("Credentials to paste in Workspace → Social accounts",
-                            fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
-                        spec.fields.forEach { f ->
-                            Text("• ${f.label}" + if (f.required) "" else " (optional)" +
-                                if (f.hint.isNotBlank()) " — ${f.hint}" else "",
-                                color = Muted, fontSize = 12.sp,
-                                modifier = Modifier.padding(top = 3.dp))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Text("Account needed", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
-                    Text(g.account, color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Steps", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
-                    g.steps.forEachIndexed { i, step ->
-                        Text("${i + 1}. $step", color = Muted, fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 3.dp))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Review / audit", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
-                    Text(g.gates, color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Media rules", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
-                    Text(g.media, color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("In DigiRoom: add the account in Workspace → Social accounts with the " +
-                        "credentials above, then Test connection. Facebook Page text/link posts " +
-                        "publish directly by API; other platforms post via share sheet / schedule " +
-                        "queue until their media-upload + backend OAuth phase.",
-                        fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Ink)
-                    Spacer(Modifier.height(10.dp))
-                    PillButton("Open developer site", Modifier.fillMaxWidth(), dark = false) {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(g.url)))
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable

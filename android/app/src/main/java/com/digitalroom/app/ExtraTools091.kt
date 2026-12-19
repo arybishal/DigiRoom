@@ -350,6 +350,7 @@ private fun CopySaveRow(text: String, kind: String, title: String,
                         update: ((AppData) -> AppData) -> Unit,
                         toast: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PillButton("Copy", Modifier.weight(1f)) {
             clipboard.setText(AnnotatedString(text))
@@ -359,8 +360,7 @@ private fun CopySaveRow(text: String, kind: String, title: String,
             toast("Copied & saved")
         }
         PillButton("Share", Modifier.weight(1f), dark = false) {
-            // shareText needs a context; handled by caller screens via Copy.
-            clipboard.setText(AnnotatedString(text)); toast("Copied — paste anywhere")
+            shareText(context, text, title)
         }
     }
 }
@@ -735,61 +735,7 @@ fun LoanVsRentScreen(back: () -> Unit, toast: (String) -> Unit) {
 
 @Composable
 fun NepaliCalendarScreen(back: () -> Unit, toast: (String) -> Unit) {
-    val today = LocalDate.now()
-    var bsInput by rememberRestoredValue("bs-input",
-        adToBs(today)?.let { "${it.year}-${it.month}-${it.day}" } ?: "2083-1-1")
-    var adInput by rememberRestoredValue("ad-input", today.toString())
-    var result by rememberRestoredValue("bs-result", "")
-    SimpleScreen("Nepali Calendar",
-        "BS ⇄ AD converter + festival countdown. Supported range BS " +
-            "${BS_MONTH_DAYS.keys.min()}–${BS_MONTH_DAYS.keys.max()} (published month " +
-            "lengths; later years are projections and may shift a day).", back) {
-        adToBs(today)?.let { bs ->
-            CardBox(Modifier.fillMaxWidth()) {
-                Text("Today: $bs", fontWeight = FontWeight.Bold, color = Ink, fontSize = 17.sp)
-                Text("$today AD · ${today.dayOfWeek}", color = Muted, fontSize = 13.sp)
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-        Field(bsInput, { bsInput = it }, "BS date YYYY-M-D (e.g. 2083-8-23)")
-        Spacer(Modifier.height(10.dp))
-        PillButton("BS → AD", Modifier.fillMaxWidth()) {
-            val p = bsInput.split("-").mapNotNull { it.trim().toIntOrNull() }
-            val ad = if (p.size == 3) bsToAd(BsDate(p[0], p[1], p[2])) else null
-            result = if (ad != null) "${BsDate(p[0], p[1], p[2])} = $ad AD (${ad.dayOfWeek})"
-                else "Invalid or out of supported range BS " +
-                    "${BS_MONTH_DAYS.keys.min()}–${BS_MONTH_DAYS.keys.max()}"
-        }
-        Spacer(Modifier.height(14.dp))
-        Field(adInput, { adInput = it }, "AD date YYYY-MM-DD")
-        Spacer(Modifier.height(10.dp))
-        PillButton("AD → BS", Modifier.fillMaxWidth(), dark = false) {
-            val ad = runCatching { LocalDate.parse(adInput.trim()) }.getOrNull()
-            val bs = ad?.let { adToBs(it) }
-            result = when {
-                ad == null -> "Date must be YYYY-MM-DD"
-                bs == null -> "Out of supported range (BS " +
-                    "${BS_MONTH_DAYS.keys.min()}–${BS_MONTH_DAYS.keys.max()})"
-                else -> "$ad AD = $bs (${ad.dayOfWeek})"
-            }
-        }
-        if (result.isNotBlank()) {
-            Spacer(Modifier.height(14.dp))
-            CardBox(Modifier.fillMaxWidth()) {
-                Text(result, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 15.sp)
-            }
-        }
-        SectionLabel("Festival countdown")
-        festivalCountdowns(today).forEach { (name, days) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                Text(name, color = Ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Text(if (days == 0L) "Today!" else "in $days days",
-                    color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Text("* Lunar festivals (Dashain/Tihar/Holi) shift each year — dates shown " +
-            "are approximate; confirm from the official patro.", color = Muted,
-            fontSize = 12.sp, lineHeight = 17.sp,
-            modifier = Modifier.padding(top = 8.dp))
-    }
+    // Full calendar (grid, festivals, tithi, converter) lives in
+    // NepaliCalendar.kt; BS month lengths/conversion above are reused.
+    NepaliCalendarFullScreen(back, toast)
 }

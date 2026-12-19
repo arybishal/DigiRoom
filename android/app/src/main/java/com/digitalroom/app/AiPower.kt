@@ -394,7 +394,7 @@ fun ImageStudioProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
             ChipRow(listOf("Generate", "Thumbnail", "Product"), mode) { mode = it }
             Spacer(Modifier.height(6.dp))
             when (mode) {
-                "Thumbnail" -> ThumbnailMode(d, update, go, toast)
+                "Thumbnail" -> YoutubeThumbnailContent(d, update, go, toast)
                 "Product" -> ProductMode(d, update, go, toast)
                 else -> GenerateMode(d, update, go, toast)
             }

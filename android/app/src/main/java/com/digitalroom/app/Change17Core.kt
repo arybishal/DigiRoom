@@ -370,44 +370,9 @@ fun unicodeToPreeti(input: String): String {
     return sb.toString()
 }
 
-// ---------- Nepal postal codes (small verified embedded set) ----------
-// New local-level codes + legacy post-office codes for major cities /
-// district HQs, cross-checked Dec 2026 (see docs-v2/CHANGE17.md).
-// NOT the full 753-palika directory — labelled as such in the UI.
-data class NepalPostal(val place: String, val district: String, val province: String,
-                       val newCode: String, val legacyCode: String)
-
-val NEPAL_POSTAL: List<NepalPostal> = listOf(
-    NepalPostal("Kathmandu Metropolitan City", "Kathmandu", "Bagmati", "30608", "44600"),
-    NepalPostal("Kirtipur Municipality", "Kathmandu", "Bagmati", "30609", ""),
-    NepalPostal("Sankhu", "Kathmandu", "Bagmati", "", "44601"),
-    NepalPostal("Chabahil / Bouddha", "Kathmandu", "Bagmati", "", "44602"),
-    NepalPostal("Bansbari / Maharajgunj", "Kathmandu", "Bagmati", "", "44606"),
-    NepalPostal("Lalitpur Metropolitan City (Patan)", "Lalitpur", "Bagmati", "30802", "44700"),
-    NepalPostal("Bhaktapur Municipality", "Bhaktapur", "Bagmati", "30702", "44800"),
-    NepalPostal("Pokhara Metropolitan City", "Kaski", "Gandaki", "40504", "33700"),
-    NepalPostal("Bharatpur Metropolitan City", "Chitwan", "Bagmati", "31304", "44200"),
-    NepalPostal("Biratnagar Metropolitan City", "Morang", "Koshi", "11214", "56600"),
-    NepalPostal("Dharan Sub-Metropolitan City", "Sunsari", "Koshi", "11301", "56700"),
-    NepalPostal("Damak Municipality", "Jhapa", "Koshi", "11107", "57200"),
-    NepalPostal("Ilam Municipality", "Ilam", "Koshi", "11003", "57300"),
-    NepalPostal("Janakpurdham Sub-Metropolitan City", "Dhanusha", "Madhesh", "20315", "45600"),
-    NepalPostal("Kalaiya (district HQ)", "Bara", "Madhesh", "", "44400"),
-    NepalPostal("Birgunj (district HQ)", "Parsa", "Madhesh", "", "44300"),
-    NepalPostal("Dhulikhel (district HQ)", "Kavrepalanchok", "Bagmati", "", "45200"),
-    NepalPostal("Diktel (district HQ)", "Khotang", "Koshi", "", "56200"),
-    NepalPostal("Hetauda", "Makwanpur", "Bagmati", "", "44107")
-)
-
-fun searchNepalPostal(query: String): List<NepalPostal> {
-    val q = query.trim()
-    if (q.isBlank()) return NEPAL_POSTAL
-    return NEPAL_POSTAL.filter {
-        it.place.contains(q, true) || it.district.contains(q, true) ||
-            it.province.contains(q, true) || it.newCode == q || it.legacyCode == q ||
-            it.newCode.startsWith(q) || it.legacyCode.startsWith(q)
-    }
-}
+// ---------- Nepal postal codes ----------
+// Moved to NepalPostal.kt: full directory (753 palikas, 77 districts,
+// 7 provinces) with NepalPostal / NEPAL_POSTAL / searchNepalPostal.
 
 // ---------- Business document generators (configs + pure text) ----------
 data class DocFieldDef(val key: String, val label: String, val multiline: Boolean = false)

@@ -191,6 +191,29 @@ class PdfEditorTest {
         assertEquals(0xD3, argbBlue(c))
     }
 
+    @Test fun findOpAtPicksTopmostAndSkipsHidden() {
+        val a = op("a").copy(rect = PdfRectF(0f, 0f, 100f, 40f))
+        val b = op("b").copy(rect = PdfRectF(10f, 5f, 100f, 40f))
+        val hidden = op("c").copy(rect = PdfRectF(10f, 5f, 100f, 40f))
+            .copy(hidden = true)
+        assertEquals("b", findOpAt(listOf(a, b, hidden), PdfPoint(20f, 20f))?.id)
+        assertEquals(null, findOpAt(listOf(a), PdfPoint(400f, 400f)))
+    }
+
+    @Test fun transformOpMovesScalesAndRotates() {
+        val base = op("t").copy(rect = PdfRectF(100f, 100f, 80f, 20f))
+            .copy(fontSize = 14f, baselineY = 114f)
+        val moved = transformOp(base, dx = 10f, dy = -5f)
+        assertEquals(110f, moved.rect.x, 0.01f)
+        assertEquals(109f, moved.baselineY, 0.01f)
+        val scaled = transformOp(base, scale = 2f, rotation = 45f)
+        assertEquals(160f, scaled.rect.w, 0.01f)
+        assertEquals(28f, scaled.fontSize, 0.01f)
+        assertEquals(45f, scaled.rotation, 0.01f)
+        // Centre stays put when scaling.
+        assertEquals(140f, scaled.rect.x + scaled.rect.w / 2f, 0.01f)
+    }
+
     @Test fun editorToolStaysRegisteredOnce() {
         val pdf = ToolRegistry.filter { it.category == "PDF Tools" }
         val editor = pdf.filter { it.id == "pdf-editor" }

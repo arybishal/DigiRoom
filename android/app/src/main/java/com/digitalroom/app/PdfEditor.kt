@@ -14,9 +14,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,9 +40,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
@@ -47,7 +56,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
@@ -55,9 +69,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.util.Matrix
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
@@ -140,7 +159,16 @@ data class PdfEditOp(
     val bold: Boolean = false,
     val serif: Boolean = false,
     val points: List<PdfPoint> = emptyList(),
-    val imagePath: String? = null
+    val imagePath: String? = null,
+    // v0.9.3 flexible editor
+    val fontId: String? = null,
+    val italic: Boolean = false,
+    val align: Int = 0,               // 0 left, 1 centre, 2 right
+    val letterSpacing: Float = 0f,    // points
+    val lineSpacing: Float = 1.15f,   // × font size
+    val rotation: Float = 0f,         // degrees, clockwise on screen
+    val opacity: Float = 1f,
+    val hidden: Boolean = false
 ) {
     /** Baseline to draw text on; defaults to near the bottom of [rect]. */
     fun effectiveBaseline(): Float =
@@ -217,7 +245,8 @@ data class PdfChar(
     val text: String,
     val colorArgb: Int = 0xFF111111.toInt(),
     val bold: Boolean = false,
-    val serif: Boolean = false
+    val serif: Boolean = false,
+    val fontName: String = ""
 )
 
 /** A tappable line of existing text on a page. */
@@ -229,7 +258,8 @@ data class PdfTextLine(
     val fontSize: Float,
     val colorArgb: Int,
     val bold: Boolean,
-    val serif: Boolean
+    val serif: Boolean,
+    val fontName: String = ""
 )
 
 /**
@@ -305,7 +335,9 @@ private fun buildLine(page: Int, segment: List<PdfChar>): PdfTextLine? {
             max(1f, right - left), fontSize * 1.3f),
         baselineY = baseline, fontSize = fontSize, colorArgb = color,
         bold = inked.count { it.bold } * 2 >= inked.size && inked.isNotEmpty(),
-        serif = inked.count { it.serif } * 2 >= inked.size && inked.isNotEmpty())
+        serif = inked.count { it.serif } * 2 >= inked.size && inked.isNotEmpty(),
+        fontName = inked.groupingBy { it.fontName }.eachCount()
+            .maxByOrNull { it.value }?.key ?: "")
 }
 
 /** Line tapped at [point]: smallest containing line, else nearest within reach. */
@@ -315,6 +347,35 @@ fun findLineAt(lines: List<PdfTextLine>, point: PdfPoint,
     if (containing.isNotEmpty()) return containing.minByOrNull { it.rect.area }
     return lines.minByOrNull { it.rect.distanceTo(point) }
         ?.takeIf { it.rect.distanceTo(point) <= maxDistance }
+}
+
+/** Topmost edit element at [point] (later ops draw on top). */
+fun findOpAt(ops: List<PdfEditOp>, point: PdfPoint,
+             pad: Float = 8f): PdfEditOp? =
+    ops.asReversed().firstOrNull { op ->
+        !op.hidden && when (op.kind) {
+            PdfEditKind.DRAW, PdfEditKind.LINE ->
+                op.points.any { hypot(it.x - point.x, it.y - point.y) <= pad + 6f }
+            else -> op.rect.contains(point, pad)
+        }
+    }
+
+/** Move/resize/rotate an op, keeping baseline and path points in sync. */
+fun transformOp(op: PdfEditOp, dx: Float = 0f, dy: Float = 0f,
+                scale: Float = 1f, rotation: Float? = null): PdfEditOp {
+    val cx = op.rect.x + op.rect.w / 2f
+    val cy = op.rect.y + op.rect.h / 2f
+    val w = max(4f, op.rect.w * scale)
+    val h = max(4f, op.rect.h * scale)
+    return op.copy(
+        rect = PdfRectF(cx - w / 2f + dx, cy - h / 2f + dy, w, h),
+        fontSize = (op.fontSize * scale).coerceIn(4f, 200f),
+        baselineY = if (op.baselineY >= 0f)
+            cy + (op.baselineY - cy) * scale + dy else op.baselineY,
+        points = op.points.map {
+            PdfPoint(cx + (it.x - cx) * scale + dx,
+                     cy + (it.y - cy) * scale + dy) },
+        rotation = rotation ?: op.rotation)
 }
 
 /** Built-in PDF font that best approximates the original line. */
@@ -416,9 +477,10 @@ private fun openEditorDoc(context: Context, input: PdfPicked,
 }
 
 /** Render one page for preview. Opens/closes the renderer each time. */
-private fun renderEditorPage(doc: PdfEditorDoc, pageIndex: Int): Bitmap {
+private fun renderEditorPage(doc: PdfEditorDoc, pageIndex: Int,
+                             targetWidthPx: Int = 1500): Bitmap {
     val geom = doc.pages[pageIndex]
-    val scale = (1500f / max(1f, geom.displayWidth)).coerceIn(1f, 3f)
+    val scale = (targetWidthPx / max(1f, geom.displayWidth)).coerceIn(0.4f, 6f)
     val pfd = ParcelFileDescriptor.open(
         doc.renderFile, ParcelFileDescriptor.MODE_READ_ONLY)
     PdfRenderer(pfd).use { renderer ->
@@ -459,7 +521,8 @@ private class LineStripper(private val pageIndex: Int) : PDFTextStripper() {
             colorArgb = color,
             bold = fontName.contains("Bold", ignoreCase = true),
             serif = listOf("Times", "Serif", "Georgia", "Roman", "Garamond")
-                .any { fontName.contains(it, ignoreCase = true) })
+                .any { fontName.contains(it, ignoreCase = true) },
+            fontName = fontName)
     }
 }
 
@@ -506,25 +569,105 @@ private fun PDPageContentStream.strokeEllipsePdf(rect: PdfRectF) {
     stroke()
 }
 
+/** Bundled Plus Jakarta Sans extracted to cache so PdfBox can embed it. */
+private fun bundledJakartaFile(context: Context, bold: Boolean): File {
+    val dir = File(context.filesDir, "pdf-fonts").apply { mkdirs() }
+    val file = File(dir, if (bold) "plus-jakarta-sans-700.ttf"
+                         else "plus-jakarta-sans-400.ttf")
+    if (!file.exists() || file.length() < 10_000) {
+        val res = if (bold) R.font.plus_jakarta_sans_700
+                  else R.font.plus_jakarta_sans_400
+        context.resources.openRawResource(res).use { input ->
+            file.outputStream().use { input.copyTo(it) } }
+    }
+    return file
+}
+
+/** Embedded TTF for [op] when its font is downloaded/bundled, else null. */
+private fun embeddedFont(context: Context, doc: PDDocument, op: PdfEditOp,
+                         cache: MutableMap<String, PDFont>): PDFont? {
+    val entry = op.fontId?.let { pdfFontById(it) } ?: return null
+    val key = "${entry.id}-${op.bold}-${op.italic}"
+    cache[key]?.let { return it }
+    val file = when {
+        entry.id == "plus-jakarta-sans" ->
+            runCatching { bundledJakartaFile(context, op.bold) }.getOrNull()
+        else -> listOf(
+            pdfFontFile(context, entry, op.bold, op.italic),
+            pdfFontFile(context, entry, op.bold, false),
+            pdfFontFile(context, entry, false, op.italic),
+            pdfFontFile(context, entry, false, false))
+            .firstOrNull { it.exists() && it.length() > 10_000 }
+    } ?: return null
+    val font = runCatching { PDType0Font.load(doc, file) }.getOrNull()
+        ?: return null
+    cache[key] = font
+    return font
+}
+
 private fun drawOpPdf(context: Context, doc: PDDocument,
                       cs: PDPageContentStream, op: PdfEditOp,
-                      cropLeft: Float, cropTop: Float) {
+                      cropLeft: Float, cropTop: Float,
+                      fontCache: MutableMap<String, PDFont>) {
+    if (op.hidden) return
     val rectPdf = rectToPdf(op.rect, cropLeft, cropTop)
+    cs.saveGraphicsState()
+    if (op.opacity < 0.999f) {
+        cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
+            nonStrokingAlphaConstant = op.opacity.coerceIn(0.05f, 1f)
+            strokingAlphaConstant = op.opacity.coerceIn(0.05f, 1f)
+        })
+    }
+    if (op.rotation != 0f) {
+        // Screen-clockwise rotation = negative angle in PDF space,
+        // around the element centre.
+        val cx = cropLeft + op.rect.x + op.rect.w / 2f
+        val cy = cropTop - (op.rect.y + op.rect.h / 2f)
+        cs.transform(Matrix.getRotateInstance(
+            Math.toRadians(-op.rotation.toDouble()), cx, cy))
+    }
     when (op.kind) {
         PdfEditKind.COVER -> cs.fillRectPdf(rectPdf, op.coverColorArgb)
         PdfEditKind.REPLACE_TEXT, PdfEditKind.ADD_TEXT -> {
             if (op.kind == PdfEditKind.REPLACE_TEXT)
                 cs.fillRectPdf(rectPdf, op.coverColorArgb)
-            val text = sanitizePdfText(op.text)
-            if (text.isNotEmpty()) {
+            val embedded = embeddedFont(context, doc, op, fontCache)
+            val font: PDFont = embedded ?: type1Font(op.bold, op.serif)
+            val lines = op.text.split("\n").map {
+                if (embedded != null) it.trim() else sanitizePdfText(it) }
+                .filter { it.isNotEmpty() }
+            if (lines.isNotEmpty()) {
                 cs.beginText()
-                cs.setFont(type1Font(op.bold, op.serif), op.fontSize)
+                cs.setFont(font, op.fontSize)
+                if (op.letterSpacing != 0f)
+                    cs.setCharacterSpacing(op.letterSpacing)
                 cs.setNonStrokingColor(
                     argbRed(op.colorArgb), argbGreen(op.colorArgb),
                     argbBlue(op.colorArgb))
-                cs.newLineAtOffset(cropLeft + op.rect.x,
-                    cropTop - op.effectiveBaseline())
-                cs.showText(text)
+                lines.forEachIndexed { i, line ->
+                    val lineW = runCatching {
+                        font.getStringWidth(line) / 1000f * op.fontSize +
+                            op.letterSpacing * line.length
+                    }.getOrDefault(line.length * 0.52f * op.fontSize)
+                    val xOff = when (op.align) {
+                        1 -> max(0f, (op.rect.w - lineW) / 2f)
+                        2 -> max(0f, op.rect.w - lineW)
+                        else -> 0f
+                    }
+                    val baseline = op.effectiveBaseline() +
+                        i * op.fontSize * op.lineSpacing
+                    cs.setTextMatrix(Matrix.getTranslateInstance(
+                        cropLeft + op.rect.x + xOff, cropTop - baseline))
+                    runCatching { cs.showText(line) }.onFailure {
+                        // Glyph missing in this font: write sanitized text
+                        // in the built-in font instead of failing the save.
+                        cs.setFont(type1Font(op.bold, op.serif), op.fontSize)
+                        cs.setTextMatrix(Matrix.getTranslateInstance(
+                            cropLeft + op.rect.x + xOff, cropTop - baseline))
+                        runCatching { cs.showText(sanitizePdfText(line)) }
+                        cs.setFont(font, op.fontSize)
+                    }
+                }
                 cs.endText()
             }
         }
@@ -576,6 +719,7 @@ private fun drawOpPdf(context: Context, doc: PDDocument,
             cs.drawImage(image, rectPdf.x, rectPdf.y, rectPdf.w, rectPdf.h)
         }
     }
+    cs.restoreGraphicsState()
 }
 
 /**
@@ -594,9 +738,10 @@ private fun applyPdfEdits(context: Context, doc: PdfEditorDoc,
             val crop = page.cropBox
             PDPageContentStream(pdf, page,
                 PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                val fontCache = mutableMapOf<String, PDFont>()
                 pageOps.forEach { op ->
                     drawOpPdf(context, pdf, cs, op,
-                        crop.lowerLeftX, crop.upperRightY)
+                        crop.lowerLeftX, crop.upperRightY, fontCache)
                 }
             }
         }
@@ -629,6 +774,9 @@ private fun storeEditorImage(context: Context, bmp: Bitmap,
 
 private enum class EditorMode(val label: String, val icon: ImageVector,
                               val hint: String) {
+    SELECT("Select", Icons.Filled.PanTool,
+        "Tap an element to select it, drag to move. Pinch to zoom, " +
+            "two fingers to pan — in every tool."),
     EDIT_TEXT("Edit text", Icons.Filled.Edit,
         "Tap a highlighted text line to replace it. Overlay edit: the " +
             "original is covered and new text written on top in a similar " +
@@ -647,6 +795,10 @@ private enum class EditorMode(val label: String, val icon: ImageVector,
             "Covering hides text visually — it does not securely erase it."),
     IMAGE("Image", Icons.Filled.Image,
         "Pick an image, then tap the page to place it."),
+    SELECT_TEXT("Copy text", Icons.Filled.ContentCopy,
+        "Drag a box over text to select it, then copy."),
+    ERASER("Eraser", Icons.Filled.AutoFixOff,
+        "Drag over your pen strokes to erase them."),
     SIGN("Sign", Icons.Filled.Fingerprint,
         "Draw your signature, then tap the page to place it. Visual " +
             "signature only, not a cryptographic digital signature.")
@@ -714,6 +866,7 @@ private fun EditorActionButton(text: String, modifier: Modifier = Modifier,
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                     back: () -> Unit, toast: (String) -> Unit) {
@@ -751,6 +904,32 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
     var fitWidth by remember { mutableStateOf(true) }
     // Decoded previews for IMAGE ops, keyed by op id.
     var opBitmaps by remember { mutableStateOf<Map<String, Bitmap?>>(emptyMap()) }
+    // v0.9.3 flexible editor state
+    var fullscreen by remember { mutableStateOf(true) }
+    var viewport by remember { mutableStateOf(PdfViewport()) }
+    var continuous by remember { mutableStateOf(false) }
+    var selectedOpId by remember { mutableStateOf<String?>(null) }
+    var movePreview by remember { mutableStateOf<PdfPoint?>(null) }
+    var selectedPages by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var thumbs by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    var pageBitmaps by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    var showLayers by remember { mutableStateOf(false) }
+    var showFontPicker by remember { mutableStateOf(false) }
+    var dialogFontId by remember { mutableStateOf<String?>(null) }
+    var dialogItalic by remember { mutableStateOf(false) }
+    var dialogAlign by remember { mutableStateOf(0) }
+    var dialogLetterSpacing by remember { mutableStateOf(0f) }
+    var dialogLineSpacing by remember { mutableStateOf(1.15f) }
+    var penType by remember { mutableStateOf("Pen") }
+    var penOpacity by remember { mutableStateOf(1f) }
+    var eraserSize by remember { mutableStateOf(14f) }
+    var selectedText by remember { mutableStateOf("") }
+    var confirmDeletePages by remember { mutableStateOf(false) }
+    var fontFamilies by remember {
+        mutableStateOf<Map<String, FontFamily>>(emptyMap()) }
+    var downloadingFont by remember { mutableStateOf<String?>(null) }
+    var editingOpId by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
 
     val currentDoc = doc
     val geom = currentDoc?.pages?.getOrNull(page)
@@ -827,12 +1006,22 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
         pendingSave = null
     }
 
-    // Render current page + extract its text lines.
-    LaunchedEffect(currentDoc, page) {
+    // Render current page at zoom-appropriate resolution (async, cached;
+    // the previous bitmap stays on screen while a sharper one renders,
+    // so pinch zoom never flickers or blocks the main thread).
+    val zoomBucket = when {
+        viewport.zoom > 3f -> 3600
+        viewport.zoom > 1.8f -> 2600
+        viewport.zoom > 1.1f -> 1900
+        else -> 1500
+    }
+    LaunchedEffect(currentDoc, page, zoomBucket) {
         val d = currentDoc ?: return@LaunchedEffect
-        pageBitmap = null
         try {
-            pageBitmap = withContext(Dispatchers.IO) { renderEditorPage(d, page) }
+            val bmp = withContext(Dispatchers.IO) {
+                renderEditorPage(d, page, zoomBucket) }
+            pageBitmap = bmp
+            pageBitmaps = pageBitmaps + (page to bmp)
         } catch (e: Exception) {
             error = "Could not preview this page. (${e.message ?: "render error"})"
         }
@@ -842,6 +1031,36 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                     .getOrDefault(emptyList())
             }
             linesByPage = linesByPage + (page to lines)
+        }
+    }
+    // Thumbnails + neighbouring pages, rendered off the main thread.
+    LaunchedEffect(currentDoc, page, continuous) {
+        val d = currentDoc ?: return@LaunchedEffect
+        val wanted = (0 until d.pageCount).filter { it !in thumbs }
+        if (wanted.isNotEmpty()) {
+            val rendered = withContext(Dispatchers.IO) {
+                wanted.associateWith { i ->
+                    runCatching { renderEditorPage(d, i, 260) }.getOrNull() }
+                    .filterValues { it != null }
+                    .mapValues { it.value!! }
+            }
+            thumbs = thumbs + rendered
+        }
+        if (continuous) {
+            for (i in 0 until d.pageCount) {
+                if (linesByPage[i] == null) {
+                    val lines = withContext(Dispatchers.IO) {
+                        runCatching { extractLines(context, d, openedPassword, i) }
+                            .getOrDefault(emptyList()) }
+                    linesByPage = linesByPage + (i to lines)
+                }
+            }
+            val missing = (0 until d.pageCount).filter { it !in pageBitmaps }
+            for (i in missing) {
+                val bmp = withContext(Dispatchers.IO) {
+                    runCatching { renderEditorPage(d, i, 1300) }.getOrNull() }
+                if (bmp != null) pageBitmaps = pageBitmaps + (i to bmp)
+            }
         }
     }
     // Decode IMAGE op previews off the main thread.
@@ -869,15 +1088,53 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
         toast(if (p.signature) "Signature placed" else "Image placed")
     }
 
-    fun handleGesture(start: PdfPoint, points: List<PdfPoint>, isTap: Boolean) {
-        val g = geom ?: return
+    fun handleGesture(start: PdfPoint, points: List<PdfPoint>, isTap: Boolean,
+                      pageOverride: Int = page) {
+        val page = pageOverride
+        val g = currentDoc?.pages?.getOrNull(page) ?: return
         val end = points.lastOrNull() ?: start
         when (mode) {
+            EditorMode.SELECT -> {
+                val hit = findOpAt(history.opsOnPage(page), start)
+                if (isTap) {
+                    selectedOpId = hit?.id
+                    if (hit == null) toast("Tap an element you added to select it")
+                } else if (hit != null) {
+                    selectedOpId = hit.id
+                    history = history.replace(history.ops.map {
+                        if (it.id == hit.id)
+                            transformOp(it, end.x - start.x, end.y - start.y)
+                        else it })
+                }
+                movePreview = null
+            }
+            EditorMode.SELECT_TEXT -> {
+                if (isTap) return
+                val r = rectFromDrag(start, end)
+                val picked = (linesByPage[page] ?: emptyList()).filter {
+                    it.rect.x < r.right && it.rect.right > r.x &&
+                    it.rect.y < r.bottom && it.rect.bottom > r.y }
+                    .sortedWith(compareBy<PdfTextLine> { it.baselineY }
+                        .thenBy { it.rect.x })
+                selectedText = picked.joinToString("\n") { it.text }
+                if (selectedText.isEmpty())
+                    toast("No text in that box — drag over printed text")
+            }
+            EditorMode.ERASER -> {
+                val before = history.ops
+                val kept = before.filterNot { op ->
+                    op.page == page && op.kind == PdfEditKind.DRAW &&
+                        op.points.any { pt -> points.any {
+                            hypot(it.x - pt.x, it.y - pt.y) <= eraserSize } }
+                }
+                if (kept.size != before.size) history = history.replace(kept)
+                else if (isTap) toast("Drag over pen strokes to erase them")
+            }
             EditorMode.EDIT_TEXT -> {
                 if (!isTap) return
-                val line = findLineAt(pageLines, start)
+                val line = findLineAt(linesByPage[page] ?: emptyList(), start)
                 if (line == null) {
-                    toast(if (pageLines.isEmpty())
+                    toast(if ((linesByPage[page] ?: emptyList()).isEmpty())
                         "No selectable text on this page — it may be a scan. " +
                             "Use Add text or Cover instead."
                     else "No text line there — tap a highlighted line.")
@@ -886,7 +1143,12 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                     dialogText = line.text
                     dialogSize = line.fontSize.coerceIn(6f, 72f)
                     dialogColor = line.colorArgb
-                    dialogBold = line.bold
+                    val match = matchPdfFont(line.fontName)
+                    dialogBold = match.bold || line.bold
+                    dialogItalic = match.italic
+                    dialogFontId = match.entry.id
+                    dialogAlign = 0; dialogLetterSpacing = 0f
+                    dialogLineSpacing = 1.15f
                     fitWidth = true
                 }
             }
@@ -896,11 +1158,13 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                 dialogText = ""
                 dialogSize = 16f
                 dialogColor = inkColor
-                dialogBold = false
+                dialogBold = false; dialogItalic = false
+                dialogAlign = 0; dialogLetterSpacing = 0f
+                dialogLineSpacing = 1.15f
             }
             EditorMode.COVER -> {
                 if (isTap) {
-                    val line = findLineAt(pageLines, start)
+                    val line = findLineAt(linesByPage[page] ?: emptyList(), start)
                     if (line != null) {
                         history = history.add(PdfEditOp(
                             newId(), page, PdfEditKind.COVER,
@@ -957,7 +1221,7 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                 history = history.add(PdfEditOp(
                     newId(), page, PdfEditKind.DRAW, rect,
                     colorArgb = inkColor, strokeWidth = strokeWidth,
-                    points = sampled))
+                    points = sampled, opacity = penOpacity))
             }
             EditorMode.IMAGE -> {
                 if (!isTap) return
@@ -972,8 +1236,95 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
         }
     }
     val gestureHandler by rememberUpdatedState(
-        { start: PdfPoint, points: List<PdfPoint>, isTap: Boolean ->
-            handleGesture(start, points, isTap) })
+        { start: PdfPoint, points: List<PdfPoint>, isTap: Boolean, pg: Int ->
+            handleGesture(start, points, isTap, pg) })
+
+
+    // ----- v0.9.3 helpers: fonts, page ops, selection -----
+    fun composeFontFamily(entry: PdfFontEntry): FontFamily? {
+        fontFamilies[entry.id]?.let { return it }
+        val family = when {
+            entry.id == "plus-jakarta-sans" -> FontFamily(
+                Font(R.font.plus_jakarta_sans_400, FontWeight.Normal),
+                Font(R.font.plus_jakarta_sans_700, FontWeight.Bold))
+            else -> {
+                val regular = pdfFontFile(context, entry, false, false)
+                if (!regular.exists()) null else {
+                    val fonts = mutableListOf(
+                        Font(regular, FontWeight.Normal, FontStyle.Normal))
+                    pdfFontFile(context, entry, true, false)
+                        .takeIf { it.exists() }?.let {
+                            fonts += Font(it, FontWeight.Bold, FontStyle.Normal) }
+                    pdfFontFile(context, entry, false, true)
+                        .takeIf { it.exists() }?.let {
+                            fonts += Font(it, FontWeight.Normal, FontStyle.Italic) }
+                    pdfFontFile(context, entry, true, true)
+                        .takeIf { it.exists() }?.let {
+                            fonts += Font(it, FontWeight.Bold, FontStyle.Italic) }
+                    runCatching { FontFamily(fonts) }.getOrNull()
+                }
+            }
+        }
+        if (family != null) fontFamilies = fontFamilies + (entry.id to family)
+        return family
+    }
+
+    fun ensureFont(entry: PdfFontEntry, then: () -> Unit = {}) {
+        if (entry.id == "plus-jakarta-sans" ||
+            isPdfFontDownloaded(context, entry)) {
+            composeFontFamily(entry); then(); return
+        }
+        if (downloadingFont != null) return
+        downloadingFont = entry.id
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    downloadPdfFont(context, entry) { } }
+                fontFamilies = fontFamilies - entry.id
+                composeFontFamily(entry)
+                toast("${entry.family} downloaded — ready to use")
+                then()
+            } catch (e: Exception) {
+                error = e.message ?: "Font download failed."
+            }
+            downloadingFont = null
+        }
+    }
+
+    fun applyPageOp(newOps: List<PdfEditOp>, newPage: Int,
+                    block: (PdfEditorDoc) -> File) {
+        val d = currentDoc ?: return
+        if (busy) return
+        busy = true; error = null
+        scope.launch {
+            try {
+                val (file, geoms) = withContext(Dispatchers.IO) {
+                    val f = block(d)
+                    f to pdfPageGeoms(context, f, "")
+                }
+                val picked = PdfPicked(file, d.input.name, file.length())
+                doc = PdfEditorDoc(picked, geoms, file)
+                input = picked
+                openedPassword = ""
+                history = PdfEditHistory(newOps)
+                page = newPage.coerceIn(0, max(0, geoms.size - 1))
+                linesByPage = emptyMap(); thumbs = emptyMap()
+                pageBitmaps = emptyMap(); pageBitmap = null
+                selectedPages = emptySet(); selectedOpId = null
+                resultFile = null; resultOps = emptyList()
+                viewport = PdfViewport()
+            } catch (e: Exception) {
+                error = e.message ?: "Page operation failed."
+            }
+            busy = false
+        }
+    }
+
+    fun updateSelected(transform: (PdfEditOp) -> PdfEditOp) {
+        val id = selectedOpId ?: return
+        history = history.replace(history.ops.map {
+            if (it.id == id) transform(it) else it })
+    }
 
     fun saveEdited(action: String) {
         val d = currentDoc ?: return
@@ -1023,10 +1374,103 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
         }
     }
 
-    Screen("PDF Editor", onBack = {
+
+    /** Font/size/colour/style controls shared by text dialogs. */
+    @Composable
+    fun TextStyleControls() {
+        val entry = dialogFontId?.let { pdfFontById(it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(entry?.family ?: "Built-in font", color = Ink,
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    fontFamily = entry?.let { composeFontFamily(it) })
+                Text(when {
+                    entry == null -> "Helvetica / Times approximation"
+                    entry.id == "plus-jakarta-sans" -> "Bundled in app"
+                    isPdfFontDownloaded(context, entry) ->
+                        "Downloaded · embedded in PDF"
+                    downloadingFont == entry.id -> "Downloading…"
+                    else -> "Tap Choose to download & embed"
+                }, color = Muted, fontSize = 11.sp)
+            }
+            EditorActionButton("Choose font", dark = false) {
+                showFontPicker = true }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Size ${dialogSize.toInt()} pt", color = Muted, fontSize = 12.sp)
+        Slider(dialogSize, { dialogSize = it }, valueRange = 6f..96f,
+            colors = SliderDefaults.colors(thumbColor = Ink,
+                activeTrackColor = Ink, inactiveTrackColor = Hairline))
+        ColorPalette(EDITOR_COLORS, dialogColor) { dialogColor = it }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = dialogBold,
+                onClick = { dialogBold = !dialogBold },
+                label = { Text("Bold", fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Accent,
+                    selectedLabelColor = OnAccent))
+            FilterChip(selected = dialogItalic,
+                onClick = { dialogItalic = !dialogItalic },
+                label = { Text("Italic", fontStyle = FontStyle.Italic) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Accent,
+                    selectedLabelColor = OnAccent))
+            listOf(0 to "Left", 1 to "Centre", 2 to "Right").forEach { (v, l) ->
+                FilterChip(selected = dialogAlign == v,
+                    onClick = { dialogAlign = v },
+                    label = { Text(l, fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Accent,
+                        selectedLabelColor = OnAccent))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Letter spacing", color = Muted, fontSize = 12.sp,
+                modifier = Modifier.width(96.dp))
+            Slider(dialogLetterSpacing, { dialogLetterSpacing = it },
+                valueRange = -1f..6f, modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(thumbColor = Ink,
+                    activeTrackColor = Ink, inactiveTrackColor = Hairline))
+            Text("${"%.1f".format(dialogLetterSpacing)}",
+                color = Muted, fontSize = 12.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Line spacing", color = Muted, fontSize = 12.sp,
+                modifier = Modifier.width(96.dp))
+            Slider(dialogLineSpacing, { dialogLineSpacing = it },
+                valueRange = 0.9f..2.2f, modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(thumbColor = Ink,
+                    activeTrackColor = Ink, inactiveTrackColor = Hairline))
+            Text("${"%.2f".format(dialogLineSpacing)}×",
+                color = Muted, fontSize = 12.sp)
+        }
+        if (dialogText.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(dialogText, color = Color(dialogColor),
+                fontSize = dialogSize.coerceIn(10f, 40f).sp,
+                fontFamily = entry?.let { composeFontFamily(it) },
+                fontWeight = if (dialogBold) FontWeight.Bold
+                             else FontWeight.Normal,
+                fontStyle = if (dialogItalic) FontStyle.Italic
+                            else FontStyle.Normal,
+                textAlign = when (dialogAlign) {
+                    1 -> TextAlign.Center; 2 -> TextAlign.Right
+                    else -> TextAlign.Left },
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp)).background(Soft)
+                    .padding(12.dp))
+        }
+    }
+
+    fun requestClose() {
         if (history.ops.isNotEmpty() && resultCurrent == null)
             showExitConfirm = true else back()
-    }) {
+    }
+
+    @Composable
+    fun ColumnScope.EditorBody() {
         if (currentDoc == null || geom == null) {
             // ----- Upload state: straight into the editor, no hub list -----
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1083,7 +1527,7 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                 }
                 Spacer(Modifier.height(24.dp))
             }
-            return@Screen
+            return@EditorBody
         }
 
         // ----- Editing state -----
@@ -1120,7 +1564,7 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
         when (mode) {
             EditorMode.HIGHLIGHT -> ColorPalette(HIGHLIGHT_COLORS,
                 highlightColor) { highlightColor = it }
-            EditorMode.DRAW, EditorMode.RECT, EditorMode.ELLIPSE,
+            EditorMode.RECT, EditorMode.ELLIPSE,
             EditorMode.LINE, EditorMode.ADD_TEXT -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ColorPalette(EDITOR_COLORS, inkColor) { inkColor = it }
@@ -1136,6 +1580,46 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                         Text("${"%.1f".format(strokeWidth)} pt",
                             color = Muted, fontSize = 12.sp)
                     }
+                }
+            }
+            EditorMode.DRAW -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Pen" to 1f, "Marker" to 0.45f, "Pencil" to 0.7f)
+                        .forEach { (name, alpha) ->
+                            FilterChip(selected = penType == name,
+                                onClick = {
+                                    penType = name; penOpacity = alpha
+                                    strokeWidth = when (name) {
+                                        "Marker" -> 7f; "Pencil" -> 1.6f
+                                        else -> 2.5f }
+                                },
+                                label = { Text(name, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Accent,
+                                    selectedLabelColor = OnAccent))
+                        }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ColorPalette(EDITOR_COLORS, inkColor) { inkColor = it }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Width", color = Muted, fontSize = 12.sp)
+                    Slider(strokeWidth, { strokeWidth = it },
+                        valueRange = 0.8f..14f, modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = Ink,
+                            activeTrackColor = Ink, inactiveTrackColor = Hairline))
+                    Text("${"%.1f".format(strokeWidth)} pt",
+                        color = Muted, fontSize = 12.sp)
+                }
+            }
+            EditorMode.ERASER -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Eraser size", color = Muted, fontSize = 12.sp)
+                    Slider(eraserSize, { eraserSize = it },
+                        valueRange = 5f..40f, modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = Ink,
+                            activeTrackColor = Ink, inactiveTrackColor = Hairline))
+                    Text("${eraserSize.toInt()} pt", color = Muted, fontSize = 12.sp)
                 }
             }
             EditorMode.IMAGE -> EditorActionButton(
@@ -1178,33 +1662,206 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
             Spacer(Modifier.height(8.dp))
         }
 
-        // ----- Page canvas -----
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.Center) {
-            val maxW = maxWidth
-            val maxH = maxHeight
-            val aspect = geom.displayWidth / max(1f, geom.displayHeight)
-            val pageW = if (maxW / aspect <= maxH) maxW else maxH * aspect
-            val pageH = pageW / aspect
-            Box(Modifier.size(pageW, pageH)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.White)
-                .border(1.dp, Hairline, RoundedCornerShape(8.dp))) {
-                pageBitmap?.let { bmp ->
-                    Image(bmp.asImageBitmap(), "Page ${page + 1}",
-                        Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                } ?: Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    CircularProgressIndicator(color = Ink,
-                        modifier = Modifier.size(28.dp))
+        // ----- Zoom controls -----
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            IconButton(onClick = {
+                viewport = viewport.copy(
+                    zoom = (viewport.zoom / 1.25f).coerceAtLeast(0.5f))
+            }) { Icon(Icons.Filled.ZoomOut, "Zoom out", tint = Ink) }
+            Text("${(viewport.zoom * 100).toInt()}%", color = Ink,
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.width(46.dp), textAlign = TextAlign.Center)
+            IconButton(onClick = {
+                viewport = viewport.copy(
+                    zoom = (viewport.zoom * 1.25f).coerceAtMost(6f))
+            }) { Icon(Icons.Filled.ZoomIn, "Zoom in", tint = Ink) }
+            Slider(viewport.zoom, { viewport = viewport.copy(zoom = it) },
+                valueRange = 0.5f..6f, modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(thumbColor = Ink,
+                    activeTrackColor = Ink, inactiveTrackColor = Hairline))
+            TextButton(onClick = { viewport = PdfViewport() }) {
+                Text("Fit page", color = Ink, fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = {
+                viewport = viewport.copy(zoom = 1.6f, panY = 0f) }) {
+                Text("Fit width", color = Ink, fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = !continuous,
+                onClick = { continuous = false },
+                label = { Text("Single page", fontSize = 12.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Accent,
+                    selectedLabelColor = OnAccent))
+            Spacer(Modifier.width(8.dp))
+            FilterChip(selected = continuous,
+                onClick = { continuous = true },
+                label = { Text("Continuous", fontSize = 12.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Accent,
+                    selectedLabelColor = OnAccent))
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { showLayers = true }) {
+                Icon(Icons.Filled.Layers, null, tint = Ink,
+                    modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Layers (${history.opsOnPage(page).size})", color = Ink,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (selectedText.isNotEmpty()) {
+            CardBox(Modifier.fillMaxWidth()) {
+                Text(selectedText, color = Ink, fontSize = 13.sp,
+                    maxLines = 3, lineHeight = 17.sp)
+                Row {
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(selectedText))
+                        toast("Text copied")
+                    }) { Text("Copy", color = Ink,
+                        fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = { selectedText = "" }) {
+                        Text("Clear", color = Muted) }
                 }
-                EditorOverlay(
-                    geom = geom, page = page, mode = mode,
-                    ops = history.opsOnPage(page), lines = pageLines,
-                    dragPreview = dragPreview, inkColor = inkColor,
-                    highlightColor = highlightColor, strokeWidth = strokeWidth,
-                    opBitmaps = opBitmaps,
-                    onPreview = { dragPreview = it },
-                    onGesture = { s, pts, tap -> gestureHandler(s, pts, tap) })
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // ----- Page canvas: pinch zoom + pan, GPU-scaled (120 Hz) -----
+        if (!continuous) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)
+                .clip(RoundedCornerShape(12.dp)).background(Soft),
+                contentAlignment = Alignment.Center) {
+                val density = LocalDensity.current
+                val containerW = with(density) { maxWidth.toPx() }
+                val containerH = with(density) { maxHeight.toPx() }
+                val aspect = geom.displayWidth / max(1f, geom.displayHeight)
+                val fitWdp = if (maxWidth / aspect <= maxHeight) maxWidth
+                             else maxHeight * aspect
+                val fitHdp = fitWdp / aspect
+                val fitW = with(density) { fitWdp.toPx() }
+                val fitH = with(density) { fitHdp.toPx() }
+                Box(Modifier.size(fitWdp, fitHdp)
+                    .graphicsLayer {
+                        // Read in draw phase only: pinch/pan updates do
+                        // not recompose the page (smooth at 120 Hz).
+                        scaleX = viewport.zoom
+                        scaleY = viewport.zoom
+                        translationX = viewport.panX
+                        translationY = viewport.panY
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White)
+                    .border(1.dp, Hairline, RoundedCornerShape(8.dp))) {
+                    (pageBitmap ?: pageBitmaps[page])?.let { bmp ->
+                        Image(bmp.asImageBitmap(), "Page ${page + 1}",
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.FillBounds)
+                    } ?: Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        CircularProgressIndicator(color = Ink,
+                            modifier = Modifier.size(28.dp))
+                    }
+                    EditorOverlay(
+                        geom = geom, page = page, mode = mode,
+                        ops = history.opsOnPage(page), lines = pageLines,
+                        dragPreview = dragPreview, inkColor = inkColor,
+                        highlightColor = highlightColor,
+                        strokeWidth = strokeWidth, opBitmaps = opBitmaps,
+                        selectedOpId = selectedOpId,
+                        movePreview = movePreview,
+                        fontFamilies = fontFamilies,
+                        onPreview = { dragPreview = it },
+                        onMovePreview = { movePreview = it },
+                        onTransform = { factor, pan, centroid ->
+                            // Centroid is in unscaled page-box pixels;
+                            // convert to container pixels.
+                            val cx = containerW / 2f + viewport.panX +
+                                (centroid.x - fitW / 2f) * viewport.zoom
+                            val cy = containerH / 2f + viewport.panY +
+                                (centroid.y - fitH / 2f) * viewport.zoom
+                            var v = zoomViewportAt(viewport, factor, cx, cy,
+                                containerW, containerH, fitW, fitH)
+                            v = clampViewport(v.copy(
+                                panX = v.panX + pan.x,
+                                panY = v.panY + pan.y),
+                                containerW, containerH, fitW, fitH)
+                            viewport = v
+                        },
+                        onGesture = { st, pts, tap ->
+                            gestureHandler(st, pts, tap, page) })
+                }
+            }
+        } else {
+            // Continuous multi-page scroll; zoom scales page width.
+            val listState = rememberLazyListState()
+            LaunchedEffect(page) {
+                if (listState.firstVisibleItemIndex != page)
+                    listState.animateScrollToItem(page)
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)
+                .clip(RoundedCornerShape(12.dp)).background(Soft)) {
+                val pageWdp = maxWidth * viewport.zoom.coerceIn(0.6f, 2.5f)
+                LazyColumn(state = listState,
+                    modifier = Modifier.fillMaxSize()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp)) {
+                    items((0 until currentDoc.pageCount).toList(),
+                        key = { it }) { i ->
+                        val g = currentDoc.pages[i]
+                        val aspect = g.displayWidth / max(1f, g.displayHeight)
+                        Column(Modifier.width(pageWdp)) {
+                            Text("Page ${i + 1}", color = Muted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(start = 4.dp,
+                                    bottom = 4.dp))
+                            Box(Modifier.size(pageWdp, pageWdp / aspect)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White)
+                                .border(if (i == page) 2.dp else 1.dp,
+                                    if (i == page) Ink else Hairline,
+                                    RoundedCornerShape(8.dp))
+                                .clickable { page = i }) {
+                                (pageBitmaps[i] ?: thumbs[i])?.let { bmp ->
+                                    Image(bmp.asImageBitmap(),
+                                        "Page ${i + 1}",
+                                        Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.FillBounds)
+                                } ?: Box(Modifier.fillMaxSize(),
+                                    Alignment.Center) {
+                                    CircularProgressIndicator(color = Ink,
+                                        modifier = Modifier.size(24.dp))
+                                }
+                                EditorOverlay(
+                                    geom = g, page = i, mode = mode,
+                                    ops = history.opsOnPage(i),
+                                    lines = if (i == page) pageLines
+                                            else linesByPage[i] ?: emptyList(),
+                                    dragPreview = if (i == page)
+                                        dragPreview else emptyList(),
+                                    inkColor = inkColor,
+                                    highlightColor = highlightColor,
+                                    strokeWidth = strokeWidth,
+                                    opBitmaps = opBitmaps,
+                                    selectedOpId = selectedOpId,
+                                    movePreview = if (i == page)
+                                        movePreview else null,
+                                    fontFamilies = fontFamilies,
+                                    onPreview = { dragPreview = it },
+                                    onMovePreview = { movePreview = it },
+                                    onTransform = { factor, _, _ ->
+                                        viewport = viewport.copy(zoom =
+                                            (viewport.zoom * factor)
+                                                .coerceIn(0.6f, 2.5f))
+                                    },
+                                    onGesture = { st, pts, tap ->
+                                        if (page != i) page = i
+                                        gestureHandler(st, pts, tap, page) })
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1236,6 +1893,185 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                 Icon(Icons.Filled.Redo, "Redo",
                     tint = if (history.canRedo) Ink else Muted) }
         }
+        // ----- Selected element toolbar -----
+        history.ops.firstOrNull { it.id == selectedOpId }?.let { sel ->
+            CardBox(Modifier.fillMaxWidth()) {
+                Text("Selected: ${sel.kind.name.replace('_', ' ').lowercase()}" +
+                    if (sel.text.isNotEmpty()) " \"${sel.text.take(28)}\"" else "",
+                    color = Ink, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        history = history.add(sel.copy(id = newId(),
+                            rect = sel.rect.copy(x = sel.rect.x + 14f,
+                                y = sel.rect.y + 14f),
+                            baselineY = if (sel.baselineY >= 0f)
+                                sel.baselineY + 14f else sel.baselineY,
+                            points = sel.points.map {
+                                PdfPoint(it.x + 14f, it.y + 14f) }))
+                    }) { Text("Duplicate", color = Ink, fontSize = 12.sp) }
+                    TextButton(onClick = {
+                        history = history.replace(
+                            history.ops.filter { it.id != sel.id })
+                        selectedOpId = null
+                    }) { Text("Delete", color = Ink, fontSize = 12.sp) }
+                    TextButton(onClick = {
+                        val ops = history.ops.toMutableList()
+                        val idx = ops.indexOfFirst { it.id == sel.id }
+                        if (idx in 0 until ops.lastIndex) {
+                            val tmp = ops[idx]; ops[idx] = ops[idx + 1]
+                            ops[idx + 1] = tmp
+                            history = history.replace(ops)
+                        }
+                    }) { Text("Bring fwd", color = Ink, fontSize = 12.sp) }
+                    TextButton(onClick = {
+                        val ops = history.ops.toMutableList()
+                        val idx = ops.indexOfFirst { it.id == sel.id }
+                        if (idx > 0) {
+                            val tmp = ops[idx]; ops[idx] = ops[idx - 1]
+                            ops[idx - 1] = tmp
+                            history = history.replace(ops)
+                        }
+                    }) { Text("Send back", color = Ink, fontSize = 12.sp) }
+                    if (sel.kind == PdfEditKind.ADD_TEXT ||
+                        sel.kind == PdfEditKind.REPLACE_TEXT) {
+                        TextButton(onClick = {
+                            dialogText = sel.text
+                            dialogSize = sel.fontSize
+                            dialogColor = sel.colorArgb
+                            dialogBold = sel.bold; dialogItalic = sel.italic
+                            dialogFontId = sel.fontId
+                            dialogAlign = sel.align
+                            dialogLetterSpacing = sel.letterSpacing
+                            dialogLineSpacing = sel.lineSpacing
+                            editingOpId = sel.id
+                        }) { Text("Edit text", color = Ink, fontSize = 12.sp) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Rotate", color = Muted, fontSize = 12.sp,
+                        modifier = Modifier.width(52.dp))
+                    Slider(sel.rotation,
+                        { v -> updateSelected { it.copy(rotation = v) } },
+                        valueRange = -180f..180f, modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = Ink,
+                            activeTrackColor = Ink, inactiveTrackColor = Hairline))
+                    Text("${sel.rotation.toInt()}°", color = Muted, fontSize = 12.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Opacity", color = Muted, fontSize = 12.sp,
+                        modifier = Modifier.width(52.dp))
+                    Slider(sel.opacity,
+                        { v -> updateSelected { it.copy(opacity = v) } },
+                        valueRange = 0.1f..1f, modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = Ink,
+                            activeTrackColor = Ink, inactiveTrackColor = Hairline))
+                    Text("${(sel.opacity * 100).toInt()}%",
+                        color = Muted, fontSize = 12.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EditorActionButton("Smaller", Modifier.weight(1f),
+                        dark = false) {
+                        updateSelected { transformOp(it, scale = 0.9f) } }
+                    EditorActionButton("Bigger", Modifier.weight(1f),
+                        dark = false) {
+                        updateSelected { transformOp(it, scale = 1.1f) } }
+                    EditorActionButton("Done", Modifier.weight(1f)) {
+                        selectedOpId = null }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // ----- Thumbnail strip: tap to go, long-press to multi-select -----
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().height(92.dp)) {
+            items((0 until currentDoc.pageCount).toList(), key = { it }) { i ->
+                val g = currentDoc.pages[i]
+                val aspect = g.displayWidth / max(1f, g.displayHeight)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.height(66.dp).aspectRatio(aspect)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White)
+                        .border(when {
+                            i in selectedPages -> 3.dp
+                            i == page -> 2.dp
+                            else -> 1.dp },
+                            if (i in selectedPages || i == page) Ink
+                            else Hairline, RoundedCornerShape(6.dp))
+                        .combinedClickable(
+                            onClick = {
+                                if (selectedPages.isNotEmpty())
+                                    selectedPages = if (i in selectedPages)
+                                        selectedPages - i else selectedPages + i
+                                else { page = i; viewport = PdfViewport() }
+                            },
+                            onLongClick = {
+                                selectedPages = if (i in selectedPages)
+                                    selectedPages - i else selectedPages + i
+                            })) {
+                        thumbs[i]?.let { bmp ->
+                            Image(bmp.asImageBitmap(), "Page ${i + 1}",
+                                Modifier.fillMaxSize(),
+                                contentScale = ContentScale.FillBounds)
+                        }
+                        if (i in selectedPages) {
+                            Box(Modifier.align(Alignment.TopEnd)
+                                .size(20.dp).clip(CircleShape)
+                                .background(Accent),
+                                contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Check, "Selected",
+                                    tint = OnAccent,
+                                    modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                    Text("${i + 1}", color = if (i == page) Ink else Muted,
+                        fontSize = 11.sp,
+                        fontWeight = if (i == page) FontWeight.Bold
+                                     else FontWeight.Normal)
+                }
+            }
+        }
+        if (selectedPages.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("${selectedPages.size} selected", color = Ink,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { confirmDeletePages = true },
+                    enabled = selectedPages.size < currentDoc.pageCount) {
+                    Text("Delete", color = Ink, fontSize = 12.sp) }
+                TextButton(onClick = {
+                    val src = selectedPages.min()
+                    applyPageOp(
+                        remapOpsAfterDuplicate(history.ops, src, src + 1),
+                        src + 1) { d ->
+                        duplicatePdfPage(context, d.input,
+                            openedPassword, src) }
+                }) { Text("Duplicate", color = Ink, fontSize = 12.sp) }
+                TextButton(onClick = {
+                    val from = selectedPages.min()
+                    if (from > 0) applyPageOp(
+                        remapOpsAfterMove(history.ops, from, from - 1,
+                            currentDoc.pageCount), from - 1) { d ->
+                        movePdfPage(context, d.input, openedPassword,
+                            from, from - 1) }
+                }) { Text("◀ Move", color = Ink, fontSize = 12.sp) }
+                TextButton(onClick = {
+                    val from = selectedPages.min()
+                    if (from < currentDoc.pageCount - 1) applyPageOp(
+                        remapOpsAfterMove(history.ops, from, from + 1,
+                            currentDoc.pageCount), from + 1) { d ->
+                        movePdfPage(context, d.input, openedPassword,
+                            from, from + 1) }
+                }) { Text("Move ▶", color = Ink, fontSize = 12.sp) }
+                TextButton(onClick = { selectedPages = emptySet() }) {
+                    Text("Clear", color = Muted, fontSize = 12.sp) }
+            }
+            Text("Long-press thumbnails to select pages. Delete works on " +
+                "all selected; duplicate/move use the first selected page.",
+                color = Muted, fontSize = 11.sp)
+        }
         if (busy) LinearProgressIndicator(
             color = Ink, trackColor = Hairline,
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
@@ -1259,6 +2095,46 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
         Spacer(Modifier.height(8.dp))
     }
 
+    if (fullscreen && currentDoc != null) {
+        Dialog(onDismissRequest = { requestClose() },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false)) {
+            Column(Modifier.fillMaxSize().background(Paper)
+                .statusBarsPadding().navigationBarsPadding()
+                .padding(horizontal = 14.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("PDF Editor", fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold, color = Ink,
+                        modifier = Modifier.weight(1f))
+                    IconButton(onClick = { fullscreen = false }) {
+                        Icon(Icons.Filled.FullscreenExit, "Minimize editor",
+                            tint = Ink) }
+                    IconButton(onClick = { requestClose() }) {
+                        Icon(Icons.Filled.Close, "Close editor", tint = Ink) }
+                }
+                EditorBody()
+            }
+        }
+    } else {
+        Screen("PDF Editor", onBack = { requestClose() }) {
+            if (currentDoc != null) {
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { fullscreen = true }) {
+                        Icon(Icons.Filled.Fullscreen, null, tint = Ink,
+                            modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fullscreen", color = Ink,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            EditorBody()
+        }
+    }
+
     // ----- Replace-text dialog -----
     replaceLine?.let { line ->
         AlertDialog(
@@ -1273,22 +2149,33 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                     Field(dialogText, { dialogText = it }, "New text",
                         singleLine = false, minLines = 1)
                     Spacer(Modifier.height(10.dp))
-                    Text("Size ${dialogSize.toInt()} pt", color = Muted,
-                        fontSize = 12.sp)
-                    Slider(dialogSize, { dialogSize = it },
-                        valueRange = 6f..72f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Ink, activeTrackColor = Ink,
-                            inactiveTrackColor = Hairline))
-                    ColorPalette(EDITOR_COLORS, dialogColor) { dialogColor = it }
+                    val match = matchPdfFont(line.fontName)
+                    CardBox(Modifier.fillMaxWidth()) {
+                        Text("Original font: " +
+                            (line.fontName.ifBlank { "unknown" }) +
+                            " · ${line.fontSize.toInt()} pt",
+                            color = Ink, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(match.note, color = Muted, fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(vertical = 4.dp))
+                        EditorActionButton(
+                            if (downloadingFont == match.entry.id)
+                                "Downloading ${match.entry.family}…"
+                            else "Use matched font: ${match.entry.family}",
+                            Modifier.fillMaxWidth(), dark = false) {
+                            dialogFontId = match.entry.id
+                            dialogBold = match.bold
+                            dialogItalic = match.italic
+                            ensureFont(match.entry)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    TextStyleControls()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(fitWidth, { fitWidth = it },
                             colors = CheckboxDefaults.colors(checkedColor = Ink))
                         Text("Fit to original width", color = Ink, fontSize = 13.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Checkbox(dialogBold, { dialogBold = it },
-                            colors = CheckboxDefaults.colors(checkedColor = Ink))
-                        Text("Bold", color = Ink, fontSize = 13.sp)
                     }
                     if (pdfTextUnsupported(dialogText)) {
                         Text("Some characters can't be written in the PDF's " +
@@ -1329,7 +2216,11 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                             text = dialogText.trim(), fontSize = size,
                             colorArgb = dialogColor,
                             baselineY = line.baselineY,
-                            bold = dialogBold, serif = line.serif))
+                            bold = dialogBold, serif = line.serif,
+                            fontId = dialogFontId, italic = dialogItalic,
+                            align = dialogAlign,
+                            letterSpacing = dialogLetterSpacing,
+                            lineSpacing = dialogLineSpacing))
                         inkColor = dialogColor
                         replaceLine = null
                     }) { Text("Replace", color = Ink,
@@ -1352,20 +2243,12 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Field(dialogText, { dialogText = it }, "Text",
                         singleLine = false, minLines = 1)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Size ${dialogSize.toInt()} pt", color = Muted,
-                        fontSize = 12.sp)
-                    Slider(dialogSize, { dialogSize = it },
-                        valueRange = 8f..48f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Ink, activeTrackColor = Ink,
-                            inactiveTrackColor = Hairline))
-                    ColorPalette(EDITOR_COLORS, dialogColor) { dialogColor = it }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(dialogBold, { dialogBold = it },
-                            colors = CheckboxDefaults.colors(checkedColor = Ink))
-                        Text("Bold", color = Ink, fontSize = 13.sp)
-                    }
+                    TextButton(onClick = {
+                        clipboard.getText()?.text?.let { dialogText = it }
+                    }) { Text("Paste from clipboard", color = Ink,
+                        fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                    Spacer(Modifier.height(6.dp))
+                    TextStyleControls()
                     if (pdfTextUnsupported(dialogText)) {
                         Text("Some characters can't be written in the PDF's " +
                             "built-in fonts and will appear as \"?\".",
@@ -1388,7 +2271,10 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
                                 text = text, fontSize = dialogSize,
                                 colorArgb = dialogColor,
                                 baselineY = at.y + dialogSize * 0.95f,
-                                bold = dialogBold))
+                                bold = dialogBold, fontId = dialogFontId,
+                                italic = dialogItalic, align = dialogAlign,
+                                letterSpacing = dialogLetterSpacing,
+                                lineSpacing = dialogLineSpacing))
                             inkColor = dialogColor
                         }
                         addTextAt = null
@@ -1397,6 +2283,228 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
             },
             dismissButton = {
                 TextButton(onClick = { addTextAt = null }) {
+                    Text("Cancel", color = Muted) }
+            })
+    }
+
+
+    // ----- Font picker: 56+ Google Fonts, download on demand -----
+    if (showFontPicker) {
+        var query by remember { mutableStateOf("") }
+        var category by remember { mutableStateOf("All") }
+        val filtered = remember(query, category) {
+            PDF_FONT_CATALOG.filter {
+                (category == "All" || it.category == category) &&
+                    (query.isBlank() ||
+                        it.family.contains(query, ignoreCase = true))
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showFontPicker = false },
+            containerColor = Card,
+            title = { Text("Fonts (${PDF_FONT_CATALOG.size})",
+                fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    Field(query, { query = it }, "Search fonts")
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("All") + PDF_FONT_CATEGORIES) { cat ->
+                            FilterChip(selected = category == cat,
+                                onClick = { category = cat },
+                                label = { Text(cat, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Accent,
+                                    selectedLabelColor = OnAccent))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(Modifier.height(420.dp)) {
+                        items(filtered, key = { it.id }) { entry ->
+                            val downloaded = entry.id == "plus-jakarta-sans" ||
+                                isPdfFontDownloaded(context, entry)
+                            Row(Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (dialogFontId == entry.id)
+                                    AccentSoft else Color.Transparent)
+                                .clickable {
+                                    dialogFontId = entry.id
+                                    ensureFont(entry)
+                                    showFontPicker = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.family, color = Ink,
+                                        fontSize = 16.sp,
+                                        fontFamily = composeFontFamily(entry))
+                                    Text("Ag Preview 123 · ${entry.category}" +
+                                        if (downloaded) " · ready"
+                                        else " · tap to download",
+                                        color = Muted, fontSize = 11.sp,
+                                        fontFamily = composeFontFamily(entry))
+                                }
+                                when {
+                                    downloadingFont == entry.id ->
+                                        CircularProgressIndicator(color = Ink,
+                                            modifier = Modifier.size(20.dp))
+                                    downloaded -> Icon(Icons.Filled.Check,
+                                        "Downloaded", tint = Ink,
+                                        modifier = Modifier.size(20.dp))
+                                    else -> Icon(Icons.Filled.Download,
+                                        "Download", tint = Muted,
+                                        modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+                    Text("Fonts are open-license Google Fonts, downloaded " +
+                        "once and embedded into your PDF.",
+                        color = Muted, fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFontPicker = false }) {
+                    Text("Close", color = Ink,
+                        fontWeight = FontWeight.SemiBold) }
+            })
+    }
+
+    // ----- Layers panel -----
+    if (showLayers) {
+        val pageOps = history.opsOnPage(page).asReversed()
+        AlertDialog(
+            onDismissRequest = { showLayers = false },
+            containerColor = Card,
+            title = { Text("Layers — page ${page + 1}",
+                fontWeight = FontWeight.SemiBold) },
+            text = {
+                if (pageOps.isEmpty()) {
+                    Text("No edits on this page yet. Add text, draw, " +
+                        "highlight or place an image and it appears here.",
+                        color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                } else LazyColumn(Modifier.height(380.dp)) {
+                    items(pageOps, key = { it.id }) { op ->
+                        Row(Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selectedOpId == op.id)
+                                AccentSoft else Color.Transparent)
+                            .clickable {
+                                selectedOpId = op.id
+                                mode = EditorMode.SELECT
+                                showLayers = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(op.kind.name.replace('_', ' ')
+                                    .lowercase().replaceFirstChar {
+                                        it.uppercase() } +
+                                    if (op.text.isNotEmpty())
+                                        " \"${op.text.take(24)}\"" else "",
+                                    color = Ink, fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1)
+                                Text("Opacity ${(op.opacity * 100).toInt()}%" +
+                                    if (op.rotation != 0f)
+                                        " · ${op.rotation.toInt()}°" else "",
+                                    color = Muted, fontSize = 11.sp)
+                            }
+                            IconButton(onClick = {
+                                history = history.replace(history.ops.map {
+                                    if (it.id == op.id)
+                                        it.copy(hidden = !it.hidden) else it })
+                            }) {
+                                Icon(if (op.hidden)
+                                    Icons.Filled.VisibilityOff
+                                else Icons.Filled.Visibility,
+                                    if (op.hidden) "Show" else "Hide",
+                                    tint = Muted,
+                                    modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = {
+                                history = history.replace(
+                                    history.ops.filter { it.id != op.id })
+                                if (selectedOpId == op.id) selectedOpId = null
+                            }) {
+                                Icon(Icons.Filled.Delete, "Delete layer",
+                                    tint = Muted,
+                                    modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLayers = false }) {
+                    Text("Close", color = Ink,
+                        fontWeight = FontWeight.SemiBold) }
+            })
+    }
+
+    // ----- Delete pages confirm -----
+    if (confirmDeletePages) {
+        AlertDialog(
+            onDismissRequest = { confirmDeletePages = false },
+            containerColor = Card,
+            title = { Text("Delete ${selectedPages.size} page" +
+                if (selectedPages.size == 1) "?" else "s?",
+                fontWeight = FontWeight.SemiBold) },
+            text = { Text("Pages ${selectedPages.sorted().joinToString {
+                "${it + 1}" }} and their edits will be removed from the " +
+                "working copy. Your original file is not changed.",
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val deleted = selectedPages
+                    confirmDeletePages = false
+                    applyPageOp(remapOpsAfterDelete(history.ops, deleted),
+                        page) { d ->
+                        deletePdfPages(context, d.input,
+                            openedPassword, deleted) }
+                }) { Text("Delete", color = Ink,
+                    fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeletePages = false }) {
+                    Text("Cancel", color = Muted) }
+            })
+    }
+
+    // ----- Edit existing text element -----
+    editingOpId?.let { opId ->
+        AlertDialog(
+            onDismissRequest = { editingOpId = null },
+            containerColor = Card,
+            title = { Text("Edit text element",
+                fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Field(dialogText, { dialogText = it }, "Text",
+                        singleLine = false, minLines = 1)
+                    Spacer(Modifier.height(10.dp))
+                    TextStyleControls()
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = dialogText.isNotBlank(), onClick = {
+                    history = history.replace(history.ops.map { op ->
+                        if (op.id != opId) op else op.copy(
+                            text = dialogText.trim(),
+                            fontSize = dialogSize,
+                            colorArgb = dialogColor,
+                            bold = dialogBold, italic = dialogItalic,
+                            fontId = dialogFontId, align = dialogAlign,
+                            letterSpacing = dialogLetterSpacing,
+                            lineSpacing = dialogLineSpacing)
+                    })
+                    editingOpId = null
+                }) { Text("Save", color = Ink,
+                    fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingOpId = null }) {
                     Text("Cancel", color = Muted) }
             })
     }
@@ -1444,20 +2552,34 @@ fun PdfEditorScreen(update: ((AppData) -> AppData) -> Unit,
     }
 }
 
-/** Transparent overlay: draws ops + line hints, captures tap/drag gestures. */
+/**
+ * Transparent overlay: draws ops + line hints, captures gestures.
+ * One finger = current tool; two fingers = pinch zoom + pan in every
+ * tool (reported via [onTransform] with centroid in page-box pixels).
+ * Coordinates are page-box pixels mapped to PDF points, so editing is
+ * accurate at any zoom — the page box itself is GPU-scaled.
+ */
 @Composable
 private fun EditorOverlay(
     geom: PdfPageGeom, page: Int, mode: EditorMode,
     ops: List<PdfEditOp>, lines: List<PdfTextLine>,
     dragPreview: List<PdfPoint>, inkColor: Int, highlightColor: Int,
     strokeWidth: Float, opBitmaps: Map<String, Bitmap?>,
+    selectedOpId: String? = null, movePreview: PdfPoint? = null,
+    fontFamilies: Map<String, FontFamily> = emptyMap(),
     onPreview: (List<PdfPoint>) -> Unit,
+    onMovePreview: (PdfPoint?) -> Unit = {},
+    onTransform: (Float, Offset, Offset) -> Unit = { _, _, _ -> },
     onGesture: (PdfPoint, List<PdfPoint>, Boolean) -> Unit
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val previewHandler by rememberUpdatedState(onPreview)
+    val moveHandler by rememberUpdatedState(onMovePreview)
+    val transformHandler by rememberUpdatedState(onTransform)
     val gesture by rememberUpdatedState(onGesture)
+    val currentMode by rememberUpdatedState(mode)
+    val currentOps by rememberUpdatedState(ops)
     Canvas(Modifier.fillMaxSize().pointerInput(geom, page) {
         awaitPointerEventScope {
             while (true) {
@@ -1472,8 +2594,43 @@ private fun EditorOverlay(
                 val points = mutableListOf(start)
                 var maxTravel = 0f
                 var up = false
+                var transforming = false
+                var prevCentroid: Offset? = null
+                var prevDistance = 0f
+                val selectDrag = currentMode == EditorMode.SELECT &&
+                    findOpAt(currentOps, start) != null
                 while (!up) {
                     val next = awaitPointerEvent(PointerEventPass.Initial)
+                    val pressed = next.changes.filter { it.pressed }
+                    if (pressed.size >= 2) {
+                        // Two fingers: pinch zoom + pan, cancel tool drag.
+                        if (!transforming) {
+                            transforming = true
+                            previewHandler(emptyList())
+                            moveHandler(null)
+                            prevCentroid = null
+                        }
+                        next.changes.forEach { it.consume() }
+                        val a = pressed[0].position
+                        val b = pressed[1].position
+                        val centroid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
+                        val distance = hypot(a.x - b.x, a.y - b.y)
+                        val pc = prevCentroid
+                        if (pc != null && prevDistance > 0f && distance > 0f) {
+                            transformHandler(
+                                distance / prevDistance,
+                                Offset(centroid.x - pc.x, centroid.y - pc.y),
+                                centroid)
+                        }
+                        prevCentroid = centroid
+                        prevDistance = distance
+                        continue
+                    }
+                    if (transforming) {
+                        // Wait for all fingers to lift before next gesture.
+                        if (pressed.isEmpty()) up = true
+                        continue
+                    }
                     val change = next.changes.firstOrNull { it.id == down.id }
                         ?: break
                     change.consume()
@@ -1481,12 +2638,17 @@ private fun EditorOverlay(
                     maxTravel = max(maxTravel,
                         hypot(p.x - start.x, p.y - start.y))
                     if (points.last() != p) points += p
-                    previewHandler(points.toList())
+                    if (selectDrag) moveHandler(
+                        PdfPoint(p.x - start.x, p.y - start.y))
+                    else previewHandler(points.toList())
                     if (change.changedToUp() || !change.pressed) up = true
                 }
                 previewHandler(emptyList())
-                // Under ~5pt of travel counts as a tap.
-                gesture(start, points.toList(), maxTravel < 5f)
+                if (!transforming) {
+                    // Under ~5pt of travel counts as a tap.
+                    gesture(start, points.toList(), maxTravel < 5f)
+                }
+                moveHandler(null)
             }
         }
     }) {
@@ -1495,8 +2657,8 @@ private fun EditorOverlay(
         fun rectOffset(r: PdfRectF) = Offset(r.x * scale, r.y * scale)
         fun rectSize(r: PdfRectF) = Size(r.w * scale, r.h * scale)
 
-        // Tappable-line hints while editing/covering text.
-        if (mode == EditorMode.EDIT_TEXT || mode == EditorMode.COVER) {
+        if (mode == EditorMode.EDIT_TEXT || mode == EditorMode.COVER ||
+            mode == EditorMode.SELECT_TEXT) {
             lines.forEach { line ->
                 drawRoundRect(
                     color = Color(0xFF111111).copy(alpha = 0.06f),
@@ -1510,78 +2672,144 @@ private fun EditorOverlay(
             }
         }
 
-        ops.forEach { op ->
-            when (op.kind) {
-                PdfEditKind.COVER -> drawRect(Color(op.coverColorArgb),
-                    rectOffset(op.rect), rectSize(op.rect))
+        ops.filter { !it.hidden }.forEach { op ->
+            val isSelected = op.id == selectedOpId
+            val shift = if (isSelected && movePreview != null) movePreview
+                        else PdfPoint(0f, 0f)
+            val drawOp = if (shift.x != 0f || shift.y != 0f)
+                transformOp(op, shift.x, shift.y) else op
+            val centre = Offset(
+                (drawOp.rect.x + drawOp.rect.w / 2f) * scale,
+                (drawOp.rect.y + drawOp.rect.h / 2f) * scale)
+            withTransform({
+                if (drawOp.rotation != 0f) rotate(drawOp.rotation, centre)
+            }) {
+            when (drawOp.kind) {
+                PdfEditKind.COVER -> drawRect(
+                    Color(drawOp.coverColorArgb).copy(alpha = drawOp.opacity),
+                    rectOffset(drawOp.rect), rectSize(drawOp.rect))
                 PdfEditKind.REPLACE_TEXT, PdfEditKind.ADD_TEXT -> {
-                    if (op.kind == PdfEditKind.REPLACE_TEXT)
-                        drawRect(Color(op.coverColorArgb),
-                            rectOffset(op.rect), rectSize(op.rect))
-                    val text = sanitizePdfText(op.text)
-                    if (text.isNotEmpty()) {
-                        val layout = textMeasurer.measure(text, TextStyle(
-                            fontSize = with(density) {
-                                (op.fontSize * scale).toSp() },
-                            color = Color(op.colorArgb),
-                            fontFamily = if (op.serif) FontFamily.Serif
-                                         else FontFamily.SansSerif,
-                            fontWeight = if (op.bold) FontWeight.Bold
-                                         else FontWeight.Normal))
-                        drawText(layout, topLeft = Offset(
-                            op.rect.x * scale,
-                            op.effectiveBaseline() * scale - layout.firstBaseline))
-                    }
+                    if (drawOp.kind == PdfEditKind.REPLACE_TEXT)
+                        drawRect(Color(drawOp.coverColorArgb)
+                            .copy(alpha = drawOp.opacity),
+                            rectOffset(drawOp.rect), rectSize(drawOp.rect))
+                    val family = drawOp.fontId?.let { fontFamilies[it] }
+                        ?: if (drawOp.serif) FontFamily.Serif
+                           else FontFamily.SansSerif
+                    drawOp.text.split("\n").filter { it.isNotBlank() }
+                        .forEachIndexed { i, rawLine ->
+                            val text = if (drawOp.fontId != null) rawLine
+                                       else sanitizePdfText(rawLine)
+                            if (text.isEmpty()) return@forEachIndexed
+                            val layout = textMeasurer.measure(text, TextStyle(
+                                fontSize = with(density) {
+                                    (drawOp.fontSize * scale).toSp() },
+                                color = Color(drawOp.colorArgb)
+                                    .copy(alpha = drawOp.opacity),
+                                fontFamily = family,
+                                fontWeight = if (drawOp.bold) FontWeight.Bold
+                                             else FontWeight.Normal,
+                                fontStyle = if (drawOp.italic) FontStyle.Italic
+                                            else FontStyle.Normal,
+                                letterSpacing = with(density) {
+                                    (drawOp.letterSpacing * scale).toSp() }))
+                            val xOff = when (drawOp.align) {
+                                1 -> max(0f, (drawOp.rect.w * scale -
+                                    layout.size.width) / 2f)
+                                2 -> max(0f, drawOp.rect.w * scale -
+                                    layout.size.width)
+                                else -> 0f
+                            }
+                            drawText(layout, topLeft = Offset(
+                                drawOp.rect.x * scale + xOff,
+                                (drawOp.effectiveBaseline() +
+                                    i * drawOp.fontSize *
+                                        drawOp.lineSpacing) * scale -
+                                    layout.firstBaseline))
+                        }
                 }
                 PdfEditKind.HIGHLIGHT -> drawRect(
-                    Color(op.colorArgb).copy(alpha = 0.35f),
-                    rectOffset(op.rect), rectSize(op.rect))
-                PdfEditKind.RECT -> drawRect(Color(op.colorArgb),
-                    rectOffset(op.rect), rectSize(op.rect),
-                    style = Stroke(width = op.strokeWidth * scale))
-                PdfEditKind.ELLIPSE -> drawOval(Color(op.colorArgb),
-                    rectOffset(op.rect), rectSize(op.rect),
-                    style = Stroke(width = op.strokeWidth * scale))
-                PdfEditKind.LINE -> if (op.points.size >= 2) drawLine(
-                    Color(op.colorArgb), px(op.points[0]), px(op.points[1]),
-                    strokeWidth = op.strokeWidth * scale, cap = StrokeCap.Round)
+                    Color(drawOp.colorArgb)
+                        .copy(alpha = 0.35f * drawOp.opacity),
+                    rectOffset(drawOp.rect), rectSize(drawOp.rect))
+                PdfEditKind.RECT -> drawRect(
+                    Color(drawOp.colorArgb).copy(alpha = drawOp.opacity),
+                    rectOffset(drawOp.rect), rectSize(drawOp.rect),
+                    style = Stroke(width = drawOp.strokeWidth * scale))
+                PdfEditKind.ELLIPSE -> drawOval(
+                    Color(drawOp.colorArgb).copy(alpha = drawOp.opacity),
+                    rectOffset(drawOp.rect), rectSize(drawOp.rect),
+                    style = Stroke(width = drawOp.strokeWidth * scale))
+                PdfEditKind.LINE -> if (drawOp.points.size >= 2) drawLine(
+                    Color(drawOp.colorArgb).copy(alpha = drawOp.opacity),
+                    px(drawOp.points[0]), px(drawOp.points[1]),
+                    strokeWidth = drawOp.strokeWidth * scale,
+                    cap = StrokeCap.Round)
                 PdfEditKind.DRAW -> {
-                    if (op.points.size == 1) drawCircle(Color(op.colorArgb),
-                        radius = max(1.5f, op.strokeWidth * scale / 2),
-                        center = px(op.points[0]))
-                    else if (op.points.isNotEmpty()) {
+                    if (drawOp.points.size == 1) drawCircle(
+                        Color(drawOp.colorArgb).copy(alpha = drawOp.opacity),
+                        radius = max(1.5f, drawOp.strokeWidth * scale / 2),
+                        center = px(drawOp.points[0]))
+                    else if (drawOp.points.isNotEmpty()) {
                         val path = Path().apply {
-                            moveTo(op.points[0].x * scale, op.points[0].y * scale)
-                            op.points.drop(1).forEach { lineTo(it.x * scale, it.y * scale) }
+                            moveTo(drawOp.points[0].x * scale,
+                                drawOp.points[0].y * scale)
+                            drawOp.points.drop(1).forEach {
+                                lineTo(it.x * scale, it.y * scale) }
                         }
-                        drawPath(path, Color(op.colorArgb),
-                            style = Stroke(width = op.strokeWidth * scale,
+                        drawPath(path,
+                            Color(drawOp.colorArgb)
+                                .copy(alpha = drawOp.opacity),
+                            style = Stroke(
+                                width = drawOp.strokeWidth * scale,
                                 cap = StrokeCap.Round))
                     }
                 }
                 PdfEditKind.IMAGE -> {
-                    val bmp = opBitmaps[op.id]
+                    val bmp = opBitmaps[drawOp.id]
                     if (bmp != null) drawImage(bmp.asImageBitmap(),
+                        alpha = drawOp.opacity,
                         dstOffset = IntOffset(
-                            (op.rect.x * scale).toInt(), (op.rect.y * scale).toInt()),
+                            (drawOp.rect.x * scale).toInt(),
+                            (drawOp.rect.y * scale).toInt()),
                         dstSize = IntSize(
-                            max(1, (op.rect.w * scale).toInt()),
-                            max(1, (op.rect.h * scale).toInt())))
+                            max(1, (drawOp.rect.w * scale).toInt()),
+                            max(1, (drawOp.rect.h * scale).toInt())))
                     else drawRect(Color(0xFF111111).copy(alpha = 0.15f),
-                        rectOffset(op.rect), rectSize(op.rect))
+                        rectOffset(drawOp.rect), rectSize(drawOp.rect))
+                }
+            }
+            }
+            if (isSelected) {
+                val r = drawOp.rect.padded(5f)
+                drawRoundRect(Color(0xFF175CD3),
+                    topLeft = rectOffset(r), size = rectSize(r),
+                    cornerRadius = CornerRadius(6f, 6f),
+                    style = Stroke(width = 2f))
+                listOf(
+                    Offset(r.x * scale, r.y * scale),
+                    Offset(r.right * scale, r.y * scale),
+                    Offset(r.x * scale, r.bottom * scale),
+                    Offset(r.right * scale, r.bottom * scale)
+                ).forEach { corner ->
+                    drawCircle(Color.White, radius = 7f, center = corner)
+                    drawCircle(Color(0xFF175CD3), radius = 7f,
+                        center = corner, style = Stroke(width = 2f))
                 }
             }
         }
 
-        // In-progress drag preview.
         if (dragPreview.size >= 2) {
             val start = dragPreview.first()
             val end = dragPreview.last()
             when (mode) {
-                EditorMode.HIGHLIGHT -> {
+                EditorMode.HIGHLIGHT, EditorMode.SELECT_TEXT -> {
                     val r = rectFromDrag(start, end)
                     drawRect(Color(highlightColor).copy(alpha = 0.35f),
                         rectOffset(r), rectSize(r))
+                    if (mode == EditorMode.SELECT_TEXT)
+                        drawRect(Color(0xFF175CD3), rectOffset(r),
+                            rectSize(r), style = Stroke(width = 1.5f))
                 }
                 EditorMode.COVER -> {
                     val r = rectFromDrag(start, end)
@@ -1603,13 +2831,16 @@ private fun EditorOverlay(
                 EditorMode.LINE -> drawLine(Color(inkColor),
                     px(start), px(end),
                     strokeWidth = strokeWidth * scale, cap = StrokeCap.Round)
-                EditorMode.DRAW -> {
+                EditorMode.DRAW, EditorMode.ERASER -> {
                     val path = Path().apply {
                         moveTo(start.x * scale, start.y * scale)
                         dragPreview.drop(1).forEach {
                             lineTo(it.x * scale, it.y * scale) }
                     }
-                    drawPath(path, Color(inkColor),
+                    drawPath(path,
+                        if (mode == EditorMode.ERASER)
+                            Color(0xFFD92D20).copy(alpha = 0.5f)
+                        else Color(inkColor),
                         style = Stroke(width = strokeWidth * scale,
                             cap = StrokeCap.Round))
                 }

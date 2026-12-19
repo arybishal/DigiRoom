@@ -29,12 +29,13 @@ class DesignMakersTest {
     }
 
     @Test fun invitationTemplatesAtLeast20WithRequiredCategories() {
-        assertTrue(invitation.templates.size >= 20)
+        assertEquals(24, invitation.templates.size)
         assertEquals(INVITATION_TEMPLATE_SPECS.size, invitation.templates.size)
         val cats = invitation.templates.map { it.category }.toSet()
         for (required in listOf("Wedding", "Anniversary", "Birthday (Kids)",
-                "Birthday (Adult)", "Baby Shower", "Engagement",
-                "Housewarming", "Corporate Event", "Graduation"))
+                "Birthday (Adult)", "Party", "Baby Shower", "Engagement",
+                "Housewarming", "Corporate Event", "Graduation",
+                "Haldi / Mehendi", "Reception"))
             assertTrue(required, required in cats)
         assertEquals(invitation.templates.size,
             invitation.templates.map { it.id }.distinct().size)
@@ -42,6 +43,45 @@ class DesignMakersTest {
             invitation.templates.map { it.name }.distinct().size)
         assertTrue(invitation.templates.all {
             it.category.isNotBlank() && it.motif.isNotBlank() })
+    }
+
+    @Test fun invitationScenesDistinctPerOccasionType() {
+        // v0.9.3: every template maps to a real scene (never the
+        // generic fallback), every scene is used, and each occasion
+        // type gets a DIFFERENT scene — not one layout recoloured.
+        val scenes = invitation.templates.map { invitationScene(it) }
+        assertTrue(scenes.all { it in INVITATION_SCENES })
+        assertEquals(INVITATION_SCENES.toSet(), scenes.toSet())
+        assertEquals(13, INVITATION_SCENES.size)
+        val byCategory = invitation.templates.groupBy { it.category }
+        for ((cat, tpls) in byCategory) {
+            val distinct = tpls.map { invitationScene(it) }.distinct()
+            if (cat == "Haldi / Mehendi")
+                assertEquals(cat, setOf("haldi", "mehendi"), distinct.toSet())
+            else assertEquals(cat, 1, distinct.size)
+        }
+        // No two categories share a scene.
+        val catScenes = byCategory.entries
+            .flatMap { (cat, tpls) -> tpls.map { invitationScene(it) to cat } }
+            .groupBy({ it.first }, { it.second })
+        for ((scene, cats) in catScenes)
+            assertEquals(scene, 1, cats.distinct().size)
+        // Spot-check the headline pairings.
+        fun sceneOf(name: String) = invitationScene(
+            invitation.templates.first { it.name == name })
+        assertEquals("birthday-kids", sceneOf("Rainbow Kids Birthday"))
+        assertEquals("birthday-adult", sceneOf("Midnight Gold Birthday"))
+        assertEquals("party-neon", sceneOf("Neon Glow Party"))
+        assertEquals("wedding", sceneOf("Royal Gold Wedding"))
+        assertEquals("baby-shower", sceneOf("Dreamy Baby Shower"))
+        assertEquals("corporate", sceneOf("Corporate Gala"))
+        assertEquals("engagement", sceneOf("Diamond Engagement"))
+        assertEquals("housewarming", sceneOf("Warm Housewarming"))
+        assertEquals("graduation", sceneOf("Navy Graduation"))
+        assertEquals("haldi", sceneOf("Haldi Yellow Celebration"))
+        assertEquals("mehendi", sceneOf("Mehendi Green Paisley"))
+        assertEquals("reception", sceneOf("Reception Noir Gold"))
+        assertEquals("anniversary", sceneOf("Golden Anniversary"))
     }
 
     @Test fun idCardFieldsAndDemoCoverRealisticCard() {

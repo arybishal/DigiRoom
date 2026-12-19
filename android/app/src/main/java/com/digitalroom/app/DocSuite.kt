@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -83,10 +84,14 @@ val DocSuiteTools: List<ToolDef> = listOf(
         "timesheet hours work employee pay", Sub.DocTool("timesheet")),
     ToolDef("attendance", "Attendance", Icons.Filled.FactCheck, "Business",
         "attendance sheet present absent school office", Sub.DocTool("attendance")),
-    ToolDef("certificate", "Certificate", Icons.Filled.WorkspacePremium, "Business",
-        "certificate achievement completion award", Sub.DocTool("certificate")),
-    ToolDef("business-card", "Business Card", Icons.Filled.Badge, "Business",
-        "business card maker visiting card print", Sub.DocTool("business-card")),
+    ToolDef("certificate", "Certificate Maker", Icons.Filled.WorkspacePremium, "Business",
+        "certificate maker achievement completion award degree appreciation " +
+            "participation employee month training sports school corporate " +
+            "excellence workshop internship volunteer merit seal signature",
+        Sub.DocTool("certificate")),
+    ToolDef("business-card", "Business Card Maker", Icons.Filled.Badge, "Business",
+        "business card maker visiting card print qr vcard front back templates logo",
+        Sub.DocTool("business-card")),
     ToolDef("letterhead", "Letterhead", Icons.Filled.Article, "Business",
         "letterhead maker company letter pad", Sub.DocTool("letterhead")),
     ToolDef("site-visit-report", "Site Visit Report", Icons.Filled.Assignment, "Business",
@@ -119,6 +124,10 @@ fun DocToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
                   go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit,
                   goWorkspace: (() -> Unit)? = null) {
     when (toolId) {
+        "certificate" -> CertificateMakerScreen(d, update, back, goWorkspace, toast)
+        // Premium maker (LetterheadMaker.kt); writeLetterheadPdf remains
+        // for previously saved letterhead documents.
+        "letterhead" -> LetterheadMakerScreen(d, update, back, goWorkspace, toast)
         "quotation" -> QuotationScreen(d, update, go, back, toast)
         "template-library" -> TemplateLibraryScreen(d, update, back, toast, "All", goWorkspace)
         "nepali-templates" -> TemplateLibraryScreen(d, update, back, toast, "Nepal", goWorkspace)
@@ -128,6 +137,9 @@ fun DocToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
         "expiry-reminder" -> ExpiryScreen(d, update, back, toast, goWorkspace)
         "preeti-converter" -> PreetiScreen(back, toast)
         "nepal-postal" -> NepalPostalScreen(back, toast)
+        // Premium maker (BusinessCardMaker.kt); the generic doc generator
+        // + writeBusinessCardPdf remain for previously saved documents.
+        "business-card" -> BusinessCardMakerScreen(d, update, back, goWorkspace, toast)
         else -> {
             val def = docTypeById(toolId)
             if (def == null) Screen("Tool", back) { Text("Tool not found.", color = Muted) }
@@ -493,6 +505,9 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
                     d, toast, goWorkspace = goWorkspace,
                     singleLine = false, minLines = 2,
                     contextHint = "${def.title} note")
+                SectionLabel("Live preview")
+                StyledBusinessDocPreview(currentDoc(), def,
+                    d.activeBrand.name, d.businessProfile)
                 Spacer(Modifier.height(16.dp))
                 PillButton(if (editingId == null) "Save ${def.title}" else "Save changes",
                     Modifier.fillMaxWidth()) {
@@ -574,23 +589,13 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
             },
             goWorkspace = goWorkspace
         ) { demo ->
-            TemplatePreviewPaper(businessDocText(
-                if (demo) demoBusinessDoc(def) else blankBusinessDoc(def),
+            StyledBusinessDocPreview(
+                if (demo) demoBusinessDoc(def) else blankBusinessDoc(def), def,
                 if (demo) "Bright Agency" else d.activeBrand.name,
                 if (demo) BusinessProfile(name = "Bright Agency",
                     address = "Office 12, Business Bay, Dubai, UAE",
                     contact = "+971 50 123 4567 · hello@brightagency.example.com")
-                else d.businessProfile))
-            if (!demo) {
-                Spacer(Modifier.height(12.dp))
-                TemplatePreviewFields(
-                    listOf(def.partyLabel to "") +
-                        def.extraFields.map { it.label to "" } +
-                        if (def.showItems)
-                            listOf("Items" to "${def.itemLabel} · " +
-                                "${def.qtyLabel} · ${def.rateLabel}")
-                        else emptyList())
-            }
+                else d.businessProfile)
             Spacer(Modifier.height(10.dp))
             Text(if (demo) "Demo data filled in — \"Use with demo data\" " +
                     "loads it into the form above."
@@ -607,6 +612,7 @@ fun QuotationScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
     val context = LocalContext.current
     val quotations = d.invoices.filter { it.type == "Quotation" }
+    var previewInv by remember { mutableStateOf<Invoice?>(null) }
     Screen("Quotation", onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("quotation"),
             modifier = Modifier.fillMaxSize()) {
@@ -631,6 +637,8 @@ fun QuotationScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("Preview", Modifier.weight(0.9f), dark = false) {
+                            previewInv = inv }
                         PillButton("Convert to Invoice", Modifier.weight(1.4f)) {
                             val maxUsed = d.invoices.filter { it.type == "Invoice" }
                                 .mapNotNull { it.number.removePrefix("INV-").toIntOrNull() }
@@ -654,6 +662,21 @@ fun QuotationScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
             }
             item { Spacer(Modifier.height(28.dp)) }
         }
+    }
+    previewInv?.let { inv ->
+        AlertDialog(onDismissRequest = { previewInv = null }, containerColor = Card,
+            title = { Text("Quotation ${inv.number}",
+                fontWeight = FontWeight.SemiBold, color = Ink) },
+            text = {
+                Column(Modifier.heightIn(max = 620.dp)
+                    .verticalScroll(rememberScrollState())) {
+                    StyledInvoicePreview(invoiceTemplate(inv.templateId), inv,
+                        brandName = d.activeBrand.name, profile = d.businessProfile)
+                }
+            },
+            confirmButton = {
+                PillButton("Close") { previewInv = null }
+            })
     }
 }
 
@@ -1182,50 +1205,207 @@ fun PreetiScreen(back: () -> Unit, toast: (String) -> Unit) {
 }
 
 // ---------- Nepal: Postal code lookup ----------
+// Province -> District -> Area/City cascade over the full embedded
+// directory in NepalPostal.kt (753 palikas, 77 districts, 7 provinces),
+// plus search by place / district / code. New local-level code is the
+// headline; the legacy district-HQ code is shown alongside because many
+// courier/bank forms still ask for it.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NepalPostalDropdown(label: String, selectedValue: String,
+                                options: List<Pair<String, String>>,
+                                onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selectedValue }?.second
+        ?: "Select"
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
+        OutlinedTextField(
+            value = selectedLabel, onValueChange = {}, readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Ink, unfocusedBorderColor =
+                    androidx.compose.ui.graphics.Color.Transparent,
+                focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                focusedLabelColor = Ink, unfocusedLabelColor = Muted,
+                focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink))
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(
+                    text = { Text(text, color = Ink,
+                        fontWeight = if (value == selectedValue)
+                            FontWeight.SemiBold else FontWeight.Normal) },
+                    onClick = { open = false; onSelect(value) })
+            }
+        }
+    }
+}
+
 @Composable
 fun NepalPostalScreen(back: () -> Unit, toast: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
-    var query by remember { mutableStateOf("") }
-    val results = remember(query) { searchNepalPostal(query) }
+    var query by rememberRestoredValue("nepal-postal-query", "")
+    var province by rememberRestoredValue("nepal-postal-province", "Bagmati")
+    var district by rememberRestoredValue("nepal-postal-district", "Kathmandu")
+    var areaCode by rememberRestoredValue("nepal-postal-area", "30608")
+
+    val districts = remember(province) { nepalDistricts(province) }
+    val areas = remember(province, district) { nepalAreas(province, district) }
+    val districtInfo = remember(province, district) { nepalDistrict(province, district) }
+    val selected = areas.firstOrNull { it.newCode == areaCode } ?: areas.firstOrNull()
+    val provinceInfo = NEPAL_PROVINCES.firstOrNull { it.name == province }
+    val results = remember(query) {
+        if (query.isBlank()) emptyList() else searchNepalPostal(query)
+    }
+
+    fun copy(code: String) {
+        clipboard.setText(AnnotatedString(code)); toast("Copied $code")
+    }
+    fun pick(p: NepalPostal) {
+        province = p.province; district = p.district; areaCode = p.newCode; query = ""
+    }
+
     Screen("Nepal Postal Code", onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("nepal-postal"),
             modifier = Modifier.fillMaxSize()) {
             item {
-                Text("Small embedded set: major cities and district HQs with the new " +
-                    "local-level code and the legacy post-office code (cross-checked " +
-                    "Dec 2026). This is NOT all 753 palikas — for other places confirm " +
-                    "at gpo.gov.np. Tap a code to copy it.",
+                Text("${NEPAL_POSTAL.size} places · ${NEPAL_DISTRICTS.size} districts · " +
+                    "${NEPAL_PROVINCES.size} provinces. New local-level codes for all " +
+                    "753 palikas (province + district + palika; add your 2-digit ward " +
+                    "number for the 7-digit ward code), with the legacy district-HQ " +
+                    "code shown too — many courier and bank forms still ask for that " +
+                    "one. Confirm at gpo.gov.np for official use.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(14.dp))
                 Field(query, { query = it }, "Search place, district or code…")
-                Spacer(Modifier.height(8.dp))
-                Text("${results.size} of ${NEPAL_POSTAL.size} places",
-                    color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
             }
-            items(results, key = { "${it.place}|${it.district}|${it.newCode}|${it.legacyCode}" },
-                contentType = { "postal" }) { p ->
-                CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                    Text(p.place, fontWeight = FontWeight.SemiBold, color = Ink,
-                        fontSize = 15.sp)
-                    Text("${p.district} · ${p.province}", color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (p.newCode.isNotBlank())
-                            Chip("New: ${p.newCode}", true) {
-                                clipboard.setText(AnnotatedString(p.newCode))
-                                toast("Copied ${p.newCode}") }
-                        if (p.legacyCode.isNotBlank())
-                            Chip("Legacy: ${p.legacyCode}", false) {
-                                clipboard.setText(AnnotatedString(p.legacyCode))
-                                toast("Copied ${p.legacyCode}") }
+            if (query.isNotBlank()) {
+                item {
+                    Text("${results.size} result${if (results.size == 1) "" else "s"}" +
+                        if (results.size > 60) " — showing first 60, keep typing to narrow"
+                        else "",
+                        color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
+                items(results.take(60), key = { it.newCode },
+                    contentType = { "postal" }) { p ->
+                    CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .clickable { pick(p) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.place, fontWeight = FontWeight.SemiBold,
+                                    color = Ink, fontSize = 15.sp)
+                                Text("${p.district} · ${p.province}" +
+                                    if (p.legacyCode.isNotBlank())
+                                        " · legacy ${p.legacyCode}" else "",
+                                    color = Muted, fontSize = 12.sp)
+                            }
+                            Text(p.newCode, fontWeight = FontWeight.Bold,
+                                color = Accent, fontSize = 17.sp)
+                        }
                     }
                 }
-            }
-            if (results.isEmpty()) item {
-                Text("Not in the embedded set. Try a nearby city, or check the full " +
-                    "directory at gpo.gov.np.", color = Muted, fontSize = 13.sp,
-                    lineHeight = 18.sp)
+                if (results.isEmpty()) item {
+                    Text("No place, district or code matches “$query”. Try the " +
+                        "municipality name, a nearby town, or pick from the " +
+                        "dropdowns by clearing the search.",
+                        color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+            } else {
+                item {
+                    NepalPostalDropdown("Province", province,
+                        NEPAL_PROVINCES.map { it.name to "${it.name} (${it.code})" }) { name ->
+                        province = name
+                        val first = nepalDistricts(name).firstOrNull()
+                        if (first != null) {
+                            district = first.name
+                            areaCode = nepalAreas(name, first.name)
+                                .firstOrNull()?.newCode ?: ""
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    NepalPostalDropdown("District", district,
+                        districts.map {
+                            it.name to "${it.name} · HQ ${it.hq} · legacy ${it.legacyCode}"
+                        }) { name ->
+                        district = name
+                        areaCode = nepalAreas(province, name)
+                            .firstOrNull()?.newCode ?: ""
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    NepalPostalDropdown("Area / City", selected?.newCode ?: "",
+                        areas.map { it.newCode to "${it.place} · ${it.newCode}" }) { code ->
+                        areaCode = code
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                if (selected != null) item {
+                    CardBox(Modifier.fillMaxWidth()) {
+                        Text(selected.place, fontWeight = FontWeight.SemiBold,
+                            color = Ink, fontSize = 17.sp, lineHeight = 22.sp)
+                        Text("${selected.district} district · ${selected.province} province" +
+                            (provinceInfo?.let { " (${it.code})" } ?: ""),
+                            color = Muted, fontSize = 13.sp)
+                        Spacer(Modifier.height(14.dp))
+                        Text("New local-level code", color = Muted, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(selected.newCode, color = Ink, fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                        Text("Ward code = ${selected.newCode} + ward no. " +
+                            "(e.g. ward 1 = ${selected.newCode}01)",
+                            color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+                        Spacer(Modifier.height(12.dp))
+                        if (selected.legacyCode.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Legacy code (this place)", color = Muted,
+                                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Still used on many courier / bank forms",
+                                        color = Muted, fontSize = 12.sp)
+                                }
+                                Text(selected.legacyCode, color = Ink, fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        if (districtInfo != null &&
+                            districtInfo.legacyCode != selected.legacyCode) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Legacy district HQ code", color = Muted,
+                                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${districtInfo.hq} post office",
+                                        color = Muted, fontSize = 12.sp)
+                                }
+                                Text(districtInfo.legacyCode, color = Ink,
+                                    fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton("Copy ${selected.newCode}",
+                                Modifier.weight(1f)) { copy(selected.newCode) }
+                            val legacy = selected.legacyCode.ifBlank {
+                                districtInfo?.legacyCode ?: "" }
+                            if (legacy.isNotBlank())
+                                PillButton("Copy legacy $legacy",
+                                    Modifier.weight(1f), dark = false) { copy(legacy) }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("${areas.size} areas in $district district · " +
+                        "${districts.size} districts in $province province. " +
+                        "Legacy codes for the split districts (Nawalparasi, Rukum) " +
+                        "vary between listings — confirm with Nepal Post if a form " +
+                        "rejects one.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                }
             }
             item { Spacer(Modifier.height(28.dp)) }
         }
@@ -1273,10 +1453,10 @@ fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
                 item {
                     SectionLabel("Preview")
-                    CardBox(Modifier.fillMaxWidth()) {
-                        Text(edited.ifBlank { preview }, color = Ink,
-                            fontSize = 14.sp, lineHeight = 20.sp)
-                    }
+                    StyledLetterPreview(tpl.title,
+                        "${tpl.country} · ${tpl.category}",
+                        edited.ifBlank { preview },
+                        company = d.businessProfile.name.ifBlank { d.activeBrand.name })
                     Spacer(Modifier.height(12.dp))
                     PillButton("Edit text manually", Modifier.fillMaxWidth(),
                         dark = false) { edited = preview }
@@ -1371,7 +1551,9 @@ fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
             },
             goWorkspace = goWorkspace
         ) { demo ->
-            TemplatePreviewPaper(if (demo) fillDemoBraces(t.body) else t.body)
+            StyledLetterPreview(t.title, "${t.country} · ${t.category}",
+                if (demo) fillDemoBraces(t.body) else t.body,
+                company = d.businessProfile.name.ifBlank { d.activeBrand.name })
             Spacer(Modifier.height(10.dp))
             Text(if (demo) "Demo names/dates/amounts filled in — " +
                     "\"Use with demo data\" loads them into the fill form."

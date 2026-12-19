@@ -413,10 +413,10 @@ fun SocialAccountsSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
         }
     }
     Spacer(Modifier.height(6.dp))
-    TextButton(onClick = { showGuides = !showGuides }) {
-        Text(if (showGuides) "Hide how-to guides" else "How to connect accounts (step by step)",
+    TextButton(onClick = { showGuides = true }) {
+        Text("How to get API — step-by-step guides",
             color = Ink, fontWeight = FontWeight.SemiBold) }
-    AnimatedVisibility(showGuides) { Column { HowToConnectSection() } }
+    if (showGuides) SocialApiGuidesDialog { showGuides = false }
 
     deleteAcc?.let { acc ->
         AlertDialog(onDismissRequest = { deleteAcc = null }, containerColor = Card,
@@ -467,7 +467,14 @@ fun SocialAccountForm(platform: String, existing: SocialAccount?, d: AppData,
         Text(platform, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Ink)
     }
     Text(spec.requirement, color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
-        modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
+        modifier = Modifier.padding(top = 8.dp))
+    var showGuide by remember(platform) { mutableStateOf(false) }
+    TextButton(onClick = { showGuide = true },
+        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+        Text("How to get API for $platform ↗", color = Ink,
+            fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+    if (showGuide) SocialApiGuidesDialog(platform) { showGuide = false }
+    Spacer(Modifier.height(8.dp))
     Field(handle, { handle = it }, "Handle / display name (e.g. @yourbrand)")
     spec.fields.forEach { f ->
         Spacer(Modifier.height(10.dp))

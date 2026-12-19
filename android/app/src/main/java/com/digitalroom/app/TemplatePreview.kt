@@ -193,32 +193,30 @@ fun TemplatePreviewDialog(
     }
 }
 
-/** Paper-like page for text templates inside the preview. */
+/**
+ * Designed document page for text templates inside the preview.
+ * Delegates to the shared StyledLetterPreview (header band, boxed
+ * subject, signature lines, footer) — never plain text lines.
+ */
 @Composable
-fun TemplatePreviewPaper(text: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(Color.White)
-        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(16.dp)).padding(20.dp)) {
-        Text(text, color = Color(0xFF111111), fontSize = 14.sp, lineHeight = 21.sp)
-    }
+fun TemplatePreviewPaper(text: String, modifier: Modifier = Modifier,
+                         title: String = "Document", subtitle: String = "") {
+    StyledLetterPreview(title = title, subtitle = subtitle, body = text,
+        modifier = modifier)
 }
 
-/** Label/value rows for form-style templates (blank shows "—"). */
+/** Label/value meta table on a designed page (blank shows "—"). */
 @Composable
 fun TemplatePreviewFields(rows: List<Pair<String, String>>,
-                          modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(Color.White)
-        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(16.dp)).padding(20.dp)) {
-        rows.forEachIndexed { i, (label, value) ->
-            if (i > 0) Spacer(Modifier.height(12.dp))
-            Text(label.uppercase(), color = Color(0xFF6B7280), fontSize = 10.sp,
-                fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(value.ifBlank { "—" }, color = Color(0xFF111111), fontSize = 14.sp,
-                lineHeight = 20.sp)
-        }
-    }
+                          modifier: Modifier = Modifier,
+                          title: String = "Template fields") {
+    StyledDocPreview(
+        title = title,
+        meta = rows,
+        footer = "Fill these fields in the form.",
+        signatureLabel = null,
+        modifier = modifier
+    )
 }
 
 // ---------- Demo placeholder values (pure, shared) ----------

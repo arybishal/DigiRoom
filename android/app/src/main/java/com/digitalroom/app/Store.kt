@@ -306,6 +306,23 @@ data class TaskItem(
     val source: String = "", val createdAt: Long = 0
 )
 
+/**
+ * One planned/shared repost (v0.9.3 Instagram/Facebook Reposter).
+ * [mediaUri] is the user's OWN picked photo/video (persistable content://
+ * uri) — never scraped/downloaded from the platform. status: planned |
+ * shared. All fields defaulted so old JSON/backups decode unchanged.
+ */
+data class RepostItem(
+    val id: String, val platform: String = "Instagram", // Instagram | Facebook
+    val sourceUrl: String = "", val username: String = "", // original creator, no @
+    val postId: String = "", val kind: String = "", // reel | post | video | photo | profile
+    val caption: String = "", val mediaUri: String = "",
+    val mediaType: String = "", // image | video | ""
+    val plannedDate: String = "", val plannedTime: String = "",
+    val note: String = "", val status: String = "planned", // planned | shared
+    val createdAt: Long = 0, val sharedAt: Long = 0
+)
+
 data class AppData(
     // Fresh installs start with one generic brand — no sample brand names.
     // Existing saved brand data is never touched by this default.
@@ -370,6 +387,7 @@ data class AppData(
     val habits: List<HabitItem> = emptyList(), // Habit Tracker (#18)
     val expenses: List<ExpenseItem> = emptyList(), // Expense Tracker (#18)
     val meetingTasks: List<TaskItem> = emptyList(), // Meeting Notes to Tasks (#18)
+    val repostQueue: List<RepostItem> = emptyList(), // IG/FB Reposter queue (v0.9.3)
     val pomodoroSessions: Int = 0, // completed focus sessions (#18)
     val pomodoroMinutes: Int = 0,
     val providerTestedAt: Map<String, String> = emptyMap(), // provider -> epoch millis of last successful Test API
@@ -670,6 +688,14 @@ object Store {
             put("id", it.id); put("title", it.title); put("owner", it.owner)
             put("due", it.due); put("done", it.done); put("source", it.source)
             put("createdAt", it.createdAt) }) } })
+        put("repostQueue", JSONArray().apply { d.repostQueue.forEach { put(JSONObject().apply {
+            put("id", it.id); put("platform", it.platform); put("sourceUrl", it.sourceUrl)
+            put("username", it.username); put("postId", it.postId); put("kind", it.kind)
+            put("caption", it.caption); put("mediaUri", it.mediaUri)
+            put("mediaType", it.mediaType); put("plannedDate", it.plannedDate)
+            put("plannedTime", it.plannedTime); put("note", it.note)
+            put("status", it.status); put("createdAt", it.createdAt)
+            put("sharedAt", it.sharedAt) }) } })
         put("pomodoroSessions", d.pomodoroSessions)
         put("pomodoroMinutes", d.pomodoroMinutes)
         put("automation", JSONObject(d.automation))
@@ -946,6 +972,14 @@ object Store {
                 TaskItem(r.optString("id"), r.optString("title"), r.optString("owner"),
                     r.optString("due"), r.optBoolean("done"), r.optString("source"),
                     r.optLong("createdAt")) },
+            repostQueue = (0 until arr("repostQueue").length()).map { val r = arr("repostQueue").getJSONObject(it)
+                RepostItem(r.optString("id"), r.optString("platform", "Instagram"),
+                    r.optString("sourceUrl"), r.optString("username"),
+                    r.optString("postId"), r.optString("kind"), r.optString("caption"),
+                    r.optString("mediaUri"), r.optString("mediaType"),
+                    r.optString("plannedDate"), r.optString("plannedTime"),
+                    r.optString("note"), r.optString("status", "planned"),
+                    r.optLong("createdAt"), r.optLong("sharedAt")) },
             pomodoroSessions = o.optInt("pomodoroSessions"),
             pomodoroMinutes = o.optInt("pomodoroMinutes"),
             automation = boolMap("automation")

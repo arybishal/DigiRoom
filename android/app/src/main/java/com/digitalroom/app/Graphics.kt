@@ -333,14 +333,14 @@ fun EmptyStateGraphic(kind: ArtKind, title: String, body: String,
         PosterArt(kind, Modifier.size(width = 96.dp, height = 80.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text(loc(title), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
             Spacer(Modifier.height(3.dp))
-            Text(body, fontSize = 13.sp, lineHeight = 17.sp, color = Muted)
+            Text(loc(body), fontSize = 13.sp, lineHeight = 17.sp, color = Muted)
             if (actionLabel != null) {
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.clip(RoundedCornerShape(50)).background(LimeAccent)
                     .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(actionLabel, fontSize = 12.sp,
+                    Text(loc(actionLabel), fontSize = 12.sp,
                         fontWeight = FontWeight.Bold, color = Ink)
                 }
             }
@@ -356,7 +356,7 @@ fun ToolHeaderBand(kind: ArtKind, subtitle: String, modifier: Modifier = Modifie
         verticalAlignment = Alignment.CenterVertically) {
         PosterArt(kind, Modifier.size(width = 104.dp, height = 76.dp))
         Spacer(Modifier.width(14.dp))
-        Text(subtitle, fontSize = 13.sp, lineHeight = 18.sp, color = Muted,
+        Text(loc(subtitle), fontSize = 13.sp, lineHeight = 18.sp, color = Muted,
             modifier = Modifier.weight(1f))
     }
 }

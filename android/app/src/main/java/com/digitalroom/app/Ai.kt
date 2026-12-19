@@ -481,16 +481,22 @@ object Ai {
      */
     suspend fun generateImage(
         prompt: String, apiKeys: Map<String, String>, preferredProvider: String,
-        aspect: String = "1:1"
+        aspect: String = "1:1",
+        referenceImages: List<Pair<String, String>> = emptyList()
     ): Result<GeneratedImage> {
-        val order = listOf(preferredProvider, "Google Gemini", "OpenAI").distinct()
+        // Reference images (base64 to mimeType) are only sent to Gemini
+        // (inlineData parts); the OpenAI generations endpoint used here is
+        // text-only, so prefer Gemini whenever references are supplied.
+        val order = (if (referenceImages.isNotEmpty())
+            listOf("Google Gemini", preferredProvider, "OpenAI")
+            else listOf(preferredProvider, "Google Gemini", "OpenAI")).distinct()
             .filter { !apiKeys[it].isNullOrBlank() }
         if (order.isEmpty()) return Result.Err(
             "No image-capable API key saved. Add a Google Gemini or OpenAI key in Workspace → AI providers.")
         var lastError = "Image generation failed."
         for (provider in order) {
             val r = when (provider) {
-                "Google Gemini" -> geminiImage("$prompt\nAspect ratio: $aspect.", apiKeys[provider]!!.trim())
+                "Google Gemini" -> geminiImage("$prompt\nAspect ratio: $aspect.", apiKeys[provider]!!.trim(), referenceImages)
                 "OpenAI" -> openAiImage(prompt, apiKeys[provider]!!.trim(), aspect)
                 else -> Result.Err("Image generation is not available with $provider.")
             }
@@ -505,11 +511,19 @@ object Ai {
         return Result.Err(lastError)
     }
 
-    private suspend fun geminiImage(prompt: String, apiKey: String): Result<GeneratedImage> =
+    private suspend fun geminiImage(
+        prompt: String, apiKey: String,
+        referenceImages: List<Pair<String, String>> = emptyList()
+    ): Result<GeneratedImage> =
         call("Google Gemini") {
+            val requestParts = JSONArray().put(JSONObject().put("text", prompt))
+            referenceImages.forEach { (base64, mimeType) ->
+                requestParts.put(JSONObject().put("inlineData", JSONObject()
+                    .put("mimeType", mimeType).put("data", base64)))
+            }
             val body = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().apply {
-                    put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                    put("parts", requestParts)
                 }))
                 put("generationConfig", JSONObject().apply {
                     put("responseModalities", JSONArray().put("TEXT").put("IMAGE"))

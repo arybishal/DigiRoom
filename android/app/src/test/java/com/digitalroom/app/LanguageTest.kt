@@ -90,16 +90,105 @@ class LanguageTest {
         assertEquals("Whatever", categoryDisplayName("Whatever", "ne"))
     }
 
-    @Test fun commonButtonLabelsTranslateExactMatchOnly() {
+    @Test fun commonButtonLabelsTranslateExactAndPhrases() {
         assertEquals(trFor("ne", "save"), localizedCommonLabel("Save", "ne"))
         assertEquals(trFor("ar", "cancel"), localizedCommonLabel("Cancel", "ar"))
         assertEquals(trFor("fa", "favourite"),
             localizedCommonLabel("Favorite", "fa"))
         assertEquals("Save", localizedCommonLabel("Save", "en"))
-        // Longer tool labels stay English (tool content untranslated).
-        assertEquals("Save key", localizedCommonLabel("Save key", "ne"))
-        assertEquals("Generate 6 captions",
-            localizedCommonLabel("Generate 6 captions", "ne"))
+        // Longer button labels translate too now (the reported bug was
+        // that most of the app stayed English after switching).
+        assertNotEquals("Save key", localizedCommonLabel("Save key", "ne"))
+        assertTrue(localizedCommonLabel("Save key", "ne").contains("कुञ्जी"))
+        val gen = localizedCommonLabel("Generate 6 captions", "ne")
+        assertNotEquals("Generate 6 captions", gen)
+        assertTrue(gen.contains("6")) // numbers preserved
+        assertNotEquals("Use in Composer",
+            localizedCommonLabel("Use in Composer", "ne"))
+    }
+
+    @Test fun nepaliSwitchChangesToolTitlesButtonsAndHeaders() {
+        // The exact user report: switch to Nepali, app must visibly change.
+        // Tool tiles (registry titles), screen headers, buttons, labels.
+        for (title in listOf("Caption Gen", "Hooks", "Hashtags", "Social Post",
+            "Blog Writer", "PDF Editor", "Merge PDF", "CV Maker",
+            "Business Card Maker", "Video Script", "WhatsApp Broadcast",
+            "Age Calculator", "Salary Slip Analyzer", "Prompt Writer",
+            "Invoice", "BG Remover", "Repurpose", "Hook Generator")) {
+            assertNotEquals(title, localizedToolTitle(title, "ne"))
+            assertEquals(title, localizedToolTitle(title, "en"))
+        }
+        assertEquals("क्याप्सन जेनेरेटर", localizedToolTitle("Caption Gen", "ne"))
+        assertEquals("PDF सम्पादक", localizedToolTitle("PDF Editor", "ne"))
+        assertEquals("सामाजिक पोस्ट", localizedToolTitle("Social Post", "ne"))
+        // Brand/acronym-only titles stay as-is honestly.
+        assertEquals("SEO", localizedToolTitle("SEO", "ne"))
+        assertEquals("WhatsApp QR", localizedToolTitle("WhatsApp QR", "ne"))
+        // Descriptions, field labels, section labels, settings rows.
+        assertNotEquals("Convert length units instantly.",
+            localizedToolDescription("Convert length units instantly.", "ne"))
+        assertNotEquals("Topic / product", localizedText("Topic / product", "ne"))
+        assertNotEquals("Saved", localizedText("Saved", "ne"))
+        assertNotEquals("WordPress sites for publishing",
+            localizedText("WordPress sites for publishing", "ne"))
+        assertTrue(localizedText("WordPress sites for publishing", "ne")
+            .startsWith("WordPress")) // brand preserved
+        // Curated phrases reuse STR_TABLE in every language.
+        assertEquals(trFor("ne", "favourite_tools"),
+            localizedText("Favourite tools", "ne"))
+        assertEquals(trFor("ar", "asset_library"),
+            localizedText("Asset Library", "ar"))
+        // Already-translated text is never double-translated.
+        assertEquals(trFor("ne", "export_backup"),
+            localizedText(trFor("ne", "export_backup"), "ne"))
+        assertEquals(trFor("es", "settings"),
+            localizedText(trFor("es", "settings"), "es"))
+        // Unknown language falls back to English text unchanged.
+        assertEquals("Caption Gen", localizedToolTitle("Caption Gen", "xx"))
+    }
+
+    @Test fun everyLanguageTranslatesCoreUiAndMostToolTitles() {
+        // Word table completeness: every non-English language, every word.
+        assertEquals(APP_LANGUAGES.map { it.code }.toSet() - "en",
+            WORD_ROWS.keys)
+        assertEquals(WORD_ROWS.keys, EXTRA_WORD_ROWS.keys)
+        for ((code, row) in WORD_ROWS) {
+            assertEquals(code, WORD_KEYS.size, row.size)
+            assertTrue(code, row.all { it.isNotBlank() })
+        }
+        for ((code, row) in EXTRA_WORD_ROWS) {
+            assertEquals(code, EXTRA_WORD_KEYS.size, row.size)
+            assertTrue(code, row.all { it.isNotBlank() })
+        }
+        assertEquals(WORD_KEYS.size, WORD_KEYS.distinct().size)
+        // Core UI strings exist + differ from English where the language
+        // does not legitimately share the word (checked on a sample that
+        // differs in all 19: save/settings/search/generate).
+        for (lang in APP_LANGUAGES) {
+            if (lang.code == "en") continue
+            for (key in listOf("home", "create", "workspace", "settings",
+                "language", "save", "cancel", "search", "generate",
+                "favourite_tools", "all_tools", "backup")) {
+                assertTrue("${lang.code}/$key", trFor(lang.code, key).isNotBlank())
+            }
+            assertNotEquals(lang.code, trFor("en", "settings"),
+                trFor(lang.code, "settings"))
+            // Most registry tool titles visibly change in every language
+            // (the rest are acronyms/brands like SEO, BMI, WhatsApp QR;
+            // German shares many spellings with English, hence lower).
+            val changed = ToolRegistry.count {
+                localizedToolTitle(it.title, lang.code) != it.title }
+            val pct = changed * 100 / ToolRegistry.size
+            assertTrue("${lang.code}: only $pct% of ${ToolRegistry.size} " +
+                "tool titles change", pct >= 65)
+        }
+        // Nepali specifically: the overwhelming majority change.
+        val neChanged = ToolRegistry.count {
+            localizedToolTitle(it.title, "ne") != it.title }
+        assertTrue("ne $neChanged/${ToolRegistry.size}",
+            neChanged * 100 / ToolRegistry.size >= 80)
+        // Tool ids/categories are never localized (internal keys).
+        assertTrue(ToolRegistry.all { it.category in TOOL_CATEGORIES })
     }
 
     @Test fun languagePersistsInStoreAndBackup() {
