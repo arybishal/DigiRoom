@@ -158,25 +158,36 @@ fun buildUtmUrl(base: String, source: String, medium: String, campaign: String,
 
 fun round2(v: Double): Double = round(v * 100) / 100.0
 
-data class InvoiceTotals(val subtotal: Double, val tax: Double, val total: Double)
+data class InvoiceTotals(val subtotal: Double, val tax: Double, val total: Double,
+                         val shipping: Double = 0.0)
 
-fun invoiceTotals(items: List<InvoiceItem>, taxPercent: Double, discount: Double): InvoiceTotals {
+fun invoiceTotals(items: List<InvoiceItem>, taxPercent: Double, discount: Double,
+                  shipping: Double = 0.0): InvoiceTotals {
     val subtotal = round2(items.sumOf { it.qty * it.rate })
     val taxable = (subtotal - discount).coerceAtLeast(0.0)
     val tax = round2(taxable * taxPercent / 100.0)
-    return InvoiceTotals(subtotal, tax, round2(taxable + tax))
+    val ship = round2(shipping.coerceAtLeast(0.0))
+    return InvoiceTotals(subtotal, tax, round2(taxable + tax + ship), ship)
 }
 
 fun money(amount: Double, currency: String): String =
     "$currency " + String.format(Locale.US, "%,.2f", amount)
 
-fun invoiceText(inv: Invoice, brandName: String): String {
-    val t = invoiceTotals(inv.items, inv.taxPercent, inv.discount)
+fun invoiceText(inv: Invoice, brandName: String,
+                profile: BusinessProfile = BusinessProfile()): String {
+    val t = invoiceTotals(inv.items, inv.taxPercent, inv.discount, inv.shipping)
     val sb = StringBuilder()
     sb.appendLine("${inv.type.uppercase()} ${inv.number}")
-    sb.appendLine("From: $brandName")
+    sb.appendLine("From: ${profile.name.ifBlank { brandName }}")
+    if (profile.address.isNotBlank()) sb.appendLine(profile.address)
+    if (profile.contact.isNotBlank()) sb.appendLine(profile.contact)
+    if (profile.taxId.isNotBlank()) sb.appendLine("Tax ID: ${profile.taxId}")
     sb.appendLine("To: ${inv.client}")
+    if (inv.clientAddress.isNotBlank()) sb.appendLine(inv.clientAddress)
+    if (inv.clientContact.isNotBlank()) sb.appendLine(inv.clientContact)
+    if (inv.clientTaxId.isNotBlank()) sb.appendLine("Client Tax ID: ${inv.clientTaxId}")
     sb.appendLine("Date: ${fmtDate(inv.createdAt)}")
+    if (inv.dueAt > 0) sb.appendLine("Due: ${fmtDate(inv.dueAt)}")
     sb.appendLine()
     inv.items.forEach {
         sb.appendLine("• ${it.description} — ${trimNum(it.qty)} × ${money(it.rate, inv.currency)} = ${money(it.qty * it.rate, inv.currency)}")
@@ -185,7 +196,14 @@ fun invoiceText(inv: Invoice, brandName: String): String {
     sb.appendLine("Subtotal: ${money(t.subtotal, inv.currency)}")
     if (inv.discount > 0) sb.appendLine("Discount: -${money(inv.discount, inv.currency)}")
     if (inv.taxPercent > 0) sb.appendLine("Tax (${trimNum(inv.taxPercent)}%): ${money(t.tax, inv.currency)}")
+    if (t.shipping > 0) sb.appendLine("Shipping: ${money(t.shipping, inv.currency)}")
     sb.appendLine("TOTAL: ${money(t.total, inv.currency)}")
+    if (inv.paidAmount > 0) {
+        sb.appendLine("Paid: ${money(inv.paidAmount, inv.currency)}")
+        sb.appendLine("BALANCE DUE: ${money(balanceDue(inv), inv.currency)}")
+    }
+    if (profile.paymentDetails.isNotBlank()) {
+        sb.appendLine(); sb.appendLine("Payment: ${profile.paymentDetails}") }
     if (inv.note.isNotBlank()) { sb.appendLine(); sb.appendLine(inv.note) }
     return sb.toString().trim()
 }
@@ -480,9 +498,9 @@ fun reportSummaryPrompt(report: String): String = """
 @Composable
 fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                       go: (Sub) -> Unit, toast: (String) -> Unit) {
-    var view by remember { mutableStateOf("Month") } // Month | Week | List
-    var cursor by remember { mutableStateOf(System.currentTimeMillis()) }
-    var selectedDay by remember { mutableStateOf(System.currentTimeMillis()) }
+    var view by rememberRestoredValue("calendar-view", "Month") // Month | Week | List
+    var cursor by rememberRestoredValue("calendar-cursor", System.currentTimeMillis())
+    var selectedDay by rememberRestoredValue("calendar-selected-day", System.currentTimeMillis())
     val cal = Calendar.getInstance().apply { timeInMillis = cursor }
     val year = cal.get(Calendar.YEAR); val month = cal.get(Calendar.MONTH)
     val monthName = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(cursor))
@@ -510,7 +528,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
             .background(Soft).padding(horizontal = 16.dp, vertical = 14.dp)) {
-            LazyColumn {
+            LazyColumn(state = rememberRestoredLazyListState("tab-calendar")) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(when (view) {
@@ -705,7 +723,7 @@ fun BulkScheduleScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     val status = if (d.publishingMode == "Approval") "Needs approval" else "Scheduled"
 
     Screen("Bulk Schedule", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("bulk-schedule")) {
             item {
                 Text("Queue many posts at once into Calendar. Status will be \"$status\" " +
                     "(${d.publishingMode} mode). Nothing posts automatically — direct API " +
@@ -994,14 +1012,18 @@ fun TrendsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     }.sortedByDescending { it.createdAt }
 
     Screen("Trend Tracker", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("trends")) {
             item {
+                FindTrendsSection(d, update, goWorkspace, toast)
+                Spacer(Modifier.height(20.dp))
+                Text("Saved trends", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Ink)
+                Spacer(Modifier.height(6.dp))
                 Text("Save trending topics, sounds and formats you spot, then turn them into content ideas before they cool down.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
                 PillButton("+ Save a trend", Modifier.fillMaxWidth()) { showAdd = true }
                 Spacer(Modifier.height(12.dp))
-                ChipRow(listOf("All", "Unused") + SOCIAL_PLATFORMS, filter) { filter = it }
+                ChipRow(listOf("All", "Unused", "Google Trends") + SOCIAL_PLATFORMS, filter) { filter = it }
                 Spacer(Modifier.height(6.dp))
                 if (visible.isEmpty()) {
                     Spacer(Modifier.height(24.dp))
@@ -1109,7 +1131,7 @@ fun SeoToolkitScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         d.wpSites.map { "${it.name} (${it.url})" }).distinct()
 
     Screen("SEO Toolkit", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("seo")) {
             item {
                 Text("Real SEO helpers that work today with your AI key: meta tags, FAQ schema and internal-link ideas.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -1288,7 +1310,7 @@ fun KeywordPlannerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var sections by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     val clipboard = LocalClipboardManager.current
     Screen("Keyword Planner", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("keywords")) {
             item {
                 Text("Seed keyword → clusters, search intent and content ideas. " +
                     "These are AI suggestions — DigiRoom has no search-volume data and will not invent numbers.",
@@ -1338,51 +1360,12 @@ fun KeywordPlannerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     }
 }
 
-// ---------- Landing Page Copy ----------
+// ---------- Landing Page (templates + AI writer, see LandingTemplates.kt) ----------
 @Composable
 fun LandingPageScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                       go: (Sub) -> Unit, back: () -> Unit,
                       goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var product by remember { mutableStateOf("") }
-    var audience by remember { mutableStateOf("") }
-    var goal by remember { mutableStateOf("Get orders / bookings") }
-    var sections by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    Screen("Landing Page Copy", onBack = back) {
-        LazyColumn {
-            item {
-                Text("Hero, benefits, how-it-works, FAQ and final CTA — ready to paste into your page builder, or save as a draft.",
-                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
-                Spacer(Modifier.height(12.dp))
-                Field(product, { product = it }, "Product / service", singleLine = false, minLines = 2)
-                Spacer(Modifier.height(10.dp))
-                Field(audience, { audience = it }, "Audience (optional)")
-                SectionLabel("Goal")
-                ChipRow(listOf("Get orders / bookings", "Collect leads", "WhatsApp enquiries",
-                    "App installs", "Event signup"), goal) { goal = it }
-                Spacer(Modifier.height(14.dp))
-                SectionToolBody("Full page copy in sections.", "landing", "Write landing page",
-                    d, update, goWorkspace, toast,
-                    validate = { if (product.isBlank()) "Write the product / service first" else null },
-                    buildPrompt = { landingPrompt(product.trim(), audience.trim(), goal) },
-                    onSections = { sections = it })
-                if (sections.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    PillButton("Save all as draft", Modifier.fillMaxWidth()) {
-                        val id = newId()
-                        val body = sections.joinToString("\n\n") {
-                            "## ${it.first.lowercase().replaceFirstChar { c -> c.uppercase() }}\n${it.second}"
-                        }
-                        update { it.copy(drafts = listOf(Draft(id,
-                            "Landing page — ${product.trim().take(50)}", body,
-                            it.activeBrandId, System.currentTimeMillis())) + it.drafts) }
-                        toast("Saved to Drafts")
-                        go(Sub.Editor(id))
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-    }
+    LandingTemplatesScreen(d, update, go, back, goWorkspace, toast)
 }
 
 // ---------- UTM Link Builder + QR ----------
@@ -1401,7 +1384,7 @@ fun UtmLinksScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     val qr = remember(url) { if (url.isNotBlank()) qrBitmap(url) else null }
 
     Screen("UTM Links + QR", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("utm")) {
             item {
                 Text("Tag campaign links so analytics can tell where clicks came from, and get a QR code for posters, packaging and shop counters.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -1512,7 +1495,7 @@ fun CompetitorsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     val run = rememberAiRunner(d, toast)
 
     Screen("Competitors", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("competitors")) {
             item {
                 Text("Track competitors from what you observe yourself — DigiRoom does not scrape " +
                     "their accounts. Good notes in, useful gap analysis out.",
@@ -1628,7 +1611,7 @@ fun ReportsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     val run = rememberAiRunner(d, toast)
 
     Screen("Client Reports", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("reports")) {
             item {
                 Text("A shareable activity report built from your real DigiRoom work — " +
                     "posts planned, drafts, accounts. No invented reach or sales numbers.",
@@ -1672,95 +1655,162 @@ fun ReportsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     }
 }
 
-// ---------- Invoice / Quotation Maker ----------
+// ---------- Invoice / Quotation Maker (Pro: templates + libraries) ----------
 @Composable
 fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                    back: () -> Unit, toast: (String) -> Unit) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     var editing by remember { mutableStateOf<Invoice?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var showProfile by remember { mutableStateOf(false) }
+    var showClients by remember { mutableStateOf(false) }
+    var showItems by remember { mutableStateOf(false) }
+    var showAi by remember { mutableStateOf(false) }
+    var clientPickForNew by remember { mutableStateOf(false) }
 
     fun nextNumber(type: String): String {
         val prefix = if (type == "Quotation") "QUO" else "INV"
-        val count = d.invoices.count { it.type == type } + 1
-        return "$prefix-" + count.toString().padStart(3, '0')
+        val maxUsed = d.invoices.filter { it.type == type }
+            .mapNotNull { it.number.removePrefix("$prefix-").toIntOrNull() }.maxOrNull() ?: 0
+        return "$prefix-" + (maxUsed + 1).toString().padStart(3, '0')
+    }
+    fun blank(type: String) = Invoice(newId(), nextNumber(type), type, "",
+        listOf(InvoiceItem("", 1.0, 0.0)), 0.0, 0.0, "NPR", "Draft", "",
+        System.currentTimeMillis(), templateId = d.defaultInvoiceTemplate)
+    fun openEditor(inv: Invoice) { editing = inv; showEditor = true }
+    fun saveInvoice(inv: Invoice) {
+        update { data -> data.copy(invoices =
+            if (data.invoices.any { it.id == inv.id })
+                data.invoices.map { if (it.id == inv.id) inv else it }
+            else listOf(inv) + data.invoices) }
     }
 
     Screen("Invoices", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("invoices")) {
             item {
-                Text("Simple invoices and quotations for client work — totals calculated for you, share as text or PDF.",
+                Text("Invoices & quotations with templates, saved clients and services — " +
+                    "create manually, from a client, by duplicating, or with AI.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("+ New invoice", Modifier.weight(1f)) {
-                        editing = Invoice(newId(), nextNumber("Invoice"), "Invoice", "",
-                            listOf(InvoiceItem("", 1.0, 0.0)), 0.0, 0.0, "NPR",
-                            "Draft", "", System.currentTimeMillis())
-                        showEditor = true
-                    }
+                    PillButton("+ New invoice", Modifier.weight(1f)) { openEditor(blank("Invoice")) }
                     PillButton("+ Quotation", Modifier.weight(1f), dark = false) {
-                        editing = Invoice(newId(), nextNumber("Quotation"), "Quotation", "",
-                            listOf(InvoiceItem("", 1.0, 0.0)), 0.0, 0.0, "NPR",
-                            "Draft", "", System.currentTimeMillis())
-                        showEditor = true
-                    }
+                        openEditor(blank("Quotation").copy(
+                            templateId = if (d.defaultInvoiceTemplate == "classic")
+                                "quotation" else d.defaultInvoiceTemplate)) }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("✦ AI quick create", Modifier.weight(1f), dark = false) {
+                        showAi = true }
+                    PillButton("From client", Modifier.weight(1f), dark = false) {
+                        clientPickForNew = true; showClients = true }
+                }
+                SectionLabel("Template")
+                InvoiceTemplateGallery(d.defaultInvoiceTemplate) { tpl ->
+                    update { it.copy(defaultInvoiceTemplate = tpl.id) }
+                    toast("${tpl.name} template — used for new invoices")
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Business profile", Modifier.weight(1f), dark = false) {
+                        showProfile = true }
+                    PillButton("Clients (${d.invoiceClients.size})",
+                        Modifier.weight(1f), dark = false) {
+                        clientPickForNew = false; showClients = true }
+                    PillButton("Services (${d.invoiceSavedItems.size})",
+                        Modifier.weight(1f), dark = false) { showItems = true }
+                }
                 if (d.invoices.isEmpty()) {
                     Spacer(Modifier.height(24.dp))
                     Text("No invoices yet.", fontWeight = FontWeight.SemiBold, color = Ink)
-                    Text("Create one for a client: add line items, tax and discount, then share the PDF.",
+                    Text("Pick a template, add a client and services once, then create " +
+                        "invoices in seconds and share the styled PDF.",
                         color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                } else {
+                    val outstanding = d.invoices.filter { it.type == "Invoice" }
+                        .sumOf { balanceDue(it) }
+                    if (outstanding > 0) {
+                        Spacer(Modifier.height(14.dp))
+                        CardBox(Modifier.fillMaxWidth()) {
+                            Text("Outstanding balance", color = Muted, fontSize = 12.sp)
+                            Text(money(outstanding, d.invoices.first().currency),
+                                fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        }
+                    }
+                    SectionLabel("Your invoices")
                 }
             }
             items(d.invoices.sortedByDescending { it.createdAt }) { inv ->
-                val totals = invoiceTotals(inv.items, inv.taxPercent, inv.discount)
+                val totals = invoiceTotals(inv.items, inv.taxPercent, inv.discount, inv.shipping)
+                val status = effectiveInvoiceStatus(inv)
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${inv.type} ${inv.number} · ${inv.client.ifBlank { "No client" }}",
                                 fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
-                            Text("${fmtDate(inv.createdAt)} · ${inv.items.size} item(s)",
+                            Text("${fmtDate(inv.createdAt)} · ${inv.items.size} item(s) · " +
+                                invoiceTemplate(inv.templateId).name +
+                                if (inv.recurringMonthly) " · Monthly" else "",
                                 color = Muted, fontSize = 12.sp)
+                            if (inv.dueAt > 0) Text("Due ${fmtDate(inv.dueAt)}",
+                                color = if (status == "Overdue") Color(0xFFDC2626) else Muted,
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Box(Modifier.clip(RoundedCornerShape(50))
-                            .background(if (inv.status == "Paid") Accent else Soft)
+                            .background(when (status) {
+                                "Paid" -> Accent
+                                "Overdue" -> Color(0xFFDC2626)
+                                else -> Soft })
                             .padding(horizontal = 11.dp, vertical = 6.dp)) {
-                            Text(inv.status, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                color = if (inv.status == "Paid") OnAccent else Ink)
+                            Text(status, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = if (status == "Paid" || status == "Overdue")
+                                    OnAccent else Ink)
                         }
                     }
                     Text(money(totals.total, inv.currency), fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold, color = Ink,
                         modifier = Modifier.padding(top = 8.dp))
+                    if (inv.paidAmount > 0 && balanceDue(inv) > 0)
+                        Text("Paid ${money(inv.paidAmount, inv.currency)} · " +
+                            "Balance ${money(balanceDue(inv), inv.currency)}",
+                            color = Muted, fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton("PDF", Modifier.weight(1f)) {
                             try {
-                                val file = writePdf(context,
-                                    "${inv.number}.pdf",
-                                    "${inv.type} ${inv.number}",
-                                    invoiceText(inv, d.activeBrand.name))
+                                val file = writeInvoicePdf(context, inv,
+                                    d.activeBrand.name, d.businessProfile)
                                 shareFile(context, file, "application/pdf", "Share ${inv.type}")
                             } catch (e: Exception) { toast("PDF failed: ${e.message}") }
                         }
                         PillButton("Share text", Modifier.weight(1f), dark = false) {
-                            shareText(context, invoiceText(inv, d.activeBrand.name),
+                            shareText(context,
+                                invoiceText(inv, d.activeBrand.name, d.businessProfile),
                                 "Share ${inv.type}") }
-                        PillButton("Edit", Modifier.weight(1f), dark = false) {
-                            editing = inv; showEditor = true }
+                        PillButton("Edit", Modifier.weight(1f), dark = false) { openEditor(inv) }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("Draft", "Sent", "Paid").forEach { s ->
                             Chip(s, inv.status == s) {
                                 update { it.copy(invoices = it.invoices.map { x ->
-                                    if (x.id == inv.id) x.copy(status = s) else x }) }
+                                    if (x.id == inv.id) x.copy(status = s,
+                                        paidAmount = if (s == "Paid") totals.total
+                                            else x.paidAmount) else x }) }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
+                        Chip("Duplicate", false) {
+                            val copy = duplicateInvoice(inv, nextNumber(inv.type),
+                                System.currentTimeMillis())
+                            saveInvoice(copy); toast("Duplicated as ${copy.number}")
+                        }
+                        if (inv.recurringMonthly) Chip("Next month", false) {
+                            val copy = duplicateInvoice(inv, nextNumber(inv.type),
+                                System.currentTimeMillis(), advanceMonth = true)
+                            saveInvoice(copy); toast("Recurring copy ${copy.number} created")
+                        }
                         IconButton(onClick = {
                             update { it.copy(invoices = it.invoices.filter { x -> x.id != inv.id }) }
                             toast("Deleted")
@@ -1772,35 +1822,68 @@ fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         }
     }
 
+    if (showProfile) BusinessProfileDialog(d.businessProfile, d.activeBrand.name,
+        onClose = { showProfile = false },
+        onSave = { profile ->
+            update { it.copy(businessProfile = profile) }
+            showProfile = false; toast("Business profile saved")
+        })
+    if (showClients) InvoiceClientsDialog(d, update,
+        onClose = { showClients = false },
+        onPick = if (clientPickForNew) { c ->
+            openEditor(blank("Invoice").copy(client = c.name, clientId = c.id,
+                clientContact = c.contact, clientAddress = c.address,
+                clientTaxId = c.taxId))
+        } else null,
+        toast = toast)
+    if (showItems) SavedItemsDialog(d, update,
+        onClose = { showItems = false }, toast = toast)
+    if (showAi) AiInvoiceDialog(d, onClose = { showAi = false },
+        onDraft = { draft ->
+            val now = System.currentTimeMillis()
+            openEditor(blank("Invoice").copy(
+                client = draft.client, items = draft.items,
+                taxPercent = draft.taxPercent, discount = draft.discount,
+                shipping = draft.shipping, currency = draft.currency,
+                note = draft.note,
+                dueAt = if (draft.dueDays > 0) now + draft.dueDays * 86_400_000L else 0))
+            toast("AI draft ready — review and save")
+        }, toast = toast)
     if (showEditor) {
         editing?.let { start ->
-            InvoiceEditorDialog(start, d.activeBrand.name,
+            InvoiceEditorDialog(start, d, update,
                 onClose = { showEditor = false },
                 onSave = { inv ->
-                    update { data ->
-                        data.copy(invoices =
-                            if (data.invoices.any { it.id == inv.id })
-                                data.invoices.map { if (it.id == inv.id) inv else it }
-                            else listOf(inv) + data.invoices)
-                    }
-                    showEditor = false; toast("${inv.type} ${inv.number} saved")
+                    saveInvoice(inv); showEditor = false
+                    toast("${inv.type} ${inv.number} saved")
                 }, toast = toast)
         }
     }
 }
 
 @Composable
-private fun InvoiceEditorDialog(start: Invoice, brandName: String,
+private fun InvoiceEditorDialog(start: Invoice, d: AppData,
+                                update: ((AppData) -> AppData) -> Unit,
                                 onClose: () -> Unit, onSave: (Invoice) -> Unit,
                                 toast: (String) -> Unit) {
     var type by remember { mutableStateOf(start.type) }
     var number by remember { mutableStateOf(start.number) }
     var client by remember { mutableStateOf(start.client) }
+    var clientId by remember { mutableStateOf(start.clientId) }
+    var clientContact by remember { mutableStateOf(start.clientContact) }
+    var clientAddress by remember { mutableStateOf(start.clientAddress) }
+    var clientTaxId by remember { mutableStateOf(start.clientTaxId) }
+    var templateId by remember { mutableStateOf(start.templateId) }
     var currency by remember { mutableStateOf(start.currency) }
     var taxText by remember { mutableStateOf(trimNum(start.taxPercent)) }
     var discountText by remember { mutableStateOf(trimNum(start.discount)) }
+    var shippingText by remember { mutableStateOf(trimNum(start.shipping)) }
+    var paidText by remember { mutableStateOf(trimNum(start.paidAmount)) }
+    var dueDays by remember { mutableStateOf(
+        if (start.dueAt > 0) ((start.dueAt - start.createdAt) / 86_400_000L)
+            .toInt().coerceAtLeast(0) else -1) }
+    var recurring by remember { mutableStateOf(start.recurringMonthly) }
     var note by remember { mutableStateOf(start.note) }
-    // Editable item rows as text triples: description, qty, rate
     var rows by remember {
         mutableStateOf(start.items.map {
             Triple(it.description, trimNum(it.qty), trimNum(it.rate)) }
@@ -1809,25 +1892,73 @@ private fun InvoiceEditorDialog(start: Invoice, brandName: String,
     val items = rows.map { (desc, qty, rate) ->
         InvoiceItem(desc.trim(), qty.toDoubleOrNull() ?: 0.0, rate.toDoubleOrNull() ?: 0.0) }
     val totals = invoiceTotals(items, taxText.toDoubleOrNull() ?: 0.0,
-        discountText.toDoubleOrNull() ?: 0.0)
+        discountText.toDoubleOrNull() ?: 0.0, shippingText.toDoubleOrNull() ?: 0.0)
+    val paid = paidText.toDoubleOrNull() ?: 0.0
 
     AlertDialog(onDismissRequest = onClose, containerColor = Card,
         title = { Text("${if (start.client.isBlank()) "New" else "Edit"} ${type.lowercase()}",
             fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Invoice", "Quotation").forEach { t ->
-                        Chip(t, type == t) { type = t } }
+                    listOf("Invoice", "Quotation").forEach { t -> Chip(t, type == t) { type = t } }
                 }
-                Spacer(Modifier.height(10.dp))
+                SectionLabel("Template")
+                InvoiceTemplateGallery(templateId) { templateId = it.id }
+                SectionLabel("Client")
+                if (d.invoiceClients.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        d.invoiceClients.forEach { c ->
+                            Chip(c.name, clientId == c.id) {
+                                client = c.name; clientId = c.id
+                                clientContact = c.contact; clientAddress = c.address
+                                clientTaxId = c.taxId
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(number, { number = it }, "Number", Modifier.weight(1f))
-                    Field(client, { client = it }, "Client name", Modifier.weight(1f))
+                    Field(client, { client = it; clientId = "" }, "Client name",
+                        Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(10.dp))
-                ChipRow(listOf("NPR", "AED", "USD", "INR", "EUR"), currency) { currency = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field(clientContact, { clientContact = it }, "Client phone/email",
+                        Modifier.weight(1f))
+                    Field(clientTaxId, { clientTaxId = it }, "Client tax ID",
+                        Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Field(clientAddress, { clientAddress = it }, "Client address")
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("NPR", "AED", "USD", "INR", "EUR").forEach { c ->
+                        Chip(c, currency == c) { currency = c } }
+                }
                 SectionLabel("Items")
+                if (d.invoiceSavedItems.isNotEmpty()) {
+                    Text("Tap a saved service to add it:", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        d.invoiceSavedItems.forEach { saved ->
+                            Chip("+ ${saved.name} · ${money(saved.rate, saved.currency)}",
+                                false) {
+                                val clean = rows.filter { it.first.isNotBlank() }
+                                rows = clean + Triple(
+                                    saved.name + if (saved.unit.isNotBlank())
+                                        " (${saved.unit})" else "",
+                                    "1", trimNum(saved.rate))
+                                currency = saved.currency
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 rows.forEachIndexed { i, row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -1848,23 +1979,53 @@ private fun InvoiceEditorDialog(start: Invoice, brandName: String,
                 }
                 PillButton("+ Add item", Modifier.fillMaxWidth(), dark = false) {
                     rows = rows + Triple("", "1", "0") }
-                Spacer(Modifier.height(10.dp))
+                SectionLabel("Totals & payment")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(taxText, { taxText = it }, "Tax %", Modifier.weight(1f))
                     Field(discountText, { discountText = it }, "Discount", Modifier.weight(1f))
+                    Field(shippingText, { shippingText = it }, "Shipping", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Field(paidText, { paidText = it }, "Paid amount (partial payment ok)")
+                Spacer(Modifier.height(10.dp))
+                Text("Due date", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    Chip("No due date", dueDays < 0) { dueDays = -1 }
+                    listOf(0, 7, 14, 30).forEach { days ->
+                        Chip(if (days == 0) "Today" else "+$days days", dueDays == days) {
+                            dueDays = days }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Recurring monthly", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("Clone next month in one tap from the list.",
+                            color = Muted, fontSize = 12.sp)
+                    }
+                    Switch(checked = recurring, onCheckedChange = { recurring = it })
                 }
                 Spacer(Modifier.height(10.dp))
                 Field(note, { note = it }, "Note (payment details, validity…)",
                     singleLine = false, minLines = 2)
                 Spacer(Modifier.height(14.dp))
                 CardBox(Modifier.fillMaxWidth()) {
-                    Text("From: $brandName", color = Muted, fontSize = 12.sp)
+                    Text("From: ${d.businessProfile.name.ifBlank { d.activeBrand.name }} · " +
+                        invoiceTemplate(templateId).name, color = Muted, fontSize = 12.sp)
                     Text("Subtotal: ${money(totals.subtotal, currency)}",
                         fontSize = 14.sp, color = Ink)
                     if (totals.tax > 0)
                         Text("Tax: ${money(totals.tax, currency)}", fontSize = 14.sp, color = Ink)
+                    if (totals.shipping > 0)
+                        Text("Shipping: ${money(totals.shipping, currency)}",
+                            fontSize = 14.sp, color = Ink)
                     Text("TOTAL: ${money(totals.total, currency)}", fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold, color = Ink)
+                    if (paid > 0) Text(
+                        "Balance due: ${money((totals.total - paid).coerceAtLeast(0.0), currency)}",
+                        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                 }
             }
         },
@@ -1873,11 +2034,30 @@ private fun InvoiceEditorDialog(start: Invoice, brandName: String,
                 if (client.isBlank()) { toast("Client name needed"); return@PillButton }
                 if (items.all { it.description.isBlank() }) {
                     toast("Add at least one item"); return@PillButton }
+                // Save new client to the library for reuse (dedupe by name).
+                if (clientId.isBlank() && d.invoiceClients.none {
+                        it.name.equals(client.trim(), true) }) {
+                    update { it.copy(invoiceClients = listOf(InvoiceClient(newId(),
+                        client.trim(), clientContact.trim(), clientAddress.trim(),
+                        clientTaxId.trim(), System.currentTimeMillis())) + it.invoiceClients) }
+                }
                 onSave(start.copy(type = type, number = number.trim().ifBlank { start.number },
-                    client = client.trim(), items = items.filter { it.description.isNotBlank() },
+                    client = client.trim(), clientId = clientId,
+                    clientContact = clientContact.trim(),
+                    clientAddress = clientAddress.trim(),
+                    clientTaxId = clientTaxId.trim(),
+                    templateId = templateId,
+                    items = items.filter { it.description.isNotBlank() },
                     taxPercent = taxText.toDoubleOrNull() ?: 0.0,
                     discount = discountText.toDoubleOrNull() ?: 0.0,
-                    currency = currency, note = note.trim()))
+                    shipping = shippingText.toDoubleOrNull() ?: 0.0,
+                    paidAmount = paid.coerceAtLeast(0.0),
+                    dueAt = if (dueDays >= 0)
+                        start.createdAt + dueDays * 86_400_000L else 0,
+                    recurringMonthly = recurring,
+                    currency = currency, note = note.trim(),
+                    status = if (paid >= totals.total && totals.total > 0) "Paid"
+                        else start.status))
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel", color = Muted) } })

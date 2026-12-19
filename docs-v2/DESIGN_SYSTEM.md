@@ -23,6 +23,14 @@ Always light — system dark mode and saved theme are ignored.
   root), identical 112dp height (fits 2-line label), centered icon circle + centered label
   (max 2 lines, ellipsis), 10dp gaps. Same for Home favourites,
   Modules and Create categories.
+- Favourite tools: heart at the top-right of every tool/module header
+  (outline grey = not favourited, filled black heart on grey circle =
+  favourited; no red — stays white/black minimal). One list
+  (`pinnedTools`, max 8) drives the heart, Create long-press (heart badge
+  on tile) and Home's "Favourite tools" section near the top, which shows
+  only favourited tools (empty state: heart + "tap the heart inside a
+  tool" hint). Fresh installs start with a starter set; removing all
+  favourites stays empty.
 - Plus Jakarta Sans, radius 20-28, full-pill buttons (black primary,
   soft-grey secondary), spring animations, 120Hz request.
 
@@ -77,8 +85,12 @@ Always light — system dark mode and saved theme are ignored.
   Internal links chips; Search Console card stays at the bottom.
 
 ## v3.2 changes (v0.5.0 "Create faster")
-- Create tab is the full tool catalogue: search field + category sections
-  (Social / Content / Marketing / AI Studio / Manage) of 4-col tile grids,
+- Create tab is the full tool catalogue: global search field + category
+  sections by platform/purpose (Social Media / Instagram / Facebook /
+  WhatsApp / YouTube / TikTok / WordPress / Content / Marketing /
+  Business / AI Studio / Job / PDF Tools / Manage; cross-platform tools
+  live in Social Media, empty categories hidden, header shows count)
+  of 4-col tile grids,
   rendered from one ToolRegistry. Lime dot = pinned to Home; long-press a
   tile to pin/unpin (max 8 favourites).
 - Home Tools grid → "Favourite tools" (pinned, defaults provided) +

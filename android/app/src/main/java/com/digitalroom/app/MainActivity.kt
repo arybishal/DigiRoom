@@ -21,6 +21,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -158,6 +160,39 @@ fun navBackAction(stackEmpty: Boolean, isHomeTab: Boolean): String = when {
     else -> "exit"
 }
 
+/**
+ * Scroll positions hoisted to the app root, keyed per screen. Tab/sub-screen
+ * content is disposed while a tool is open, so a screen-local
+ * rememberLazyListState() resets to the top on back. Keeping the states here
+ * (root stays composed) restores exactly where the user left each list —
+ * Home/Create/Calendar/Assets/Workspace and every tool's saved section.
+ */
+class ScrollStateStore {
+    val lazyLists = mutableMapOf<String, LazyListState>()
+    val grids = mutableMapOf<String, LazyGridState>()
+    val values = mutableMapOf<String, MutableState<*>>()
+}
+val LocalScrollStates = compositionLocalOf<ScrollStateStore> {
+    error("LocalScrollStates not provided")
+}
+@Composable fun rememberRestoredLazyListState(key: String): LazyListState {
+    val store = LocalScrollStates.current
+    return remember(key) { store.lazyLists.getOrPut(key) { LazyListState() } }
+}
+@Composable fun rememberRestoredGridState(key: String): LazyGridState {
+    val store = LocalScrollStates.current
+    return remember(key) { store.grids.getOrPut(key) { LazyGridState() } }
+}
+/** Small UI state (search text, calendar view) kept with the scroll store so
+ *  a restored scroll offset still matches the list the user left. */
+@Composable fun <T> rememberRestoredValue(key: String, initial: T): MutableState<T> {
+    val store = LocalScrollStates.current
+    @Suppress("UNCHECKED_CAST")
+    return remember(key) {
+        store.values.getOrPut(key) { mutableStateOf(initial) } as MutableState<T>
+    }
+}
+
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Filled.Home), Create("Create", Icons.Filled.AddCircle),
     Calendar("Calendar", Icons.Filled.DateRange), Assets("Assets", Icons.Filled.PhotoLibrary),
@@ -205,6 +240,120 @@ sealed interface Sub {
     data object Arena : Sub
     data object Voice : Sub
     data object Logs : Sub
+    data class PdfTool(val toolId: String) : Sub
+    data class CalcTool(val toolId: String) : Sub
+    data class DocTool(val toolId: String) : Sub // change #17 document/Nepal tools
+    data class ExtraTool(val toolId: String) : Sub // change #18 marketing/social/job/productivity
+    data object CvMaker : Sub
+    data object CoverLetter : Sub
+    data object InterviewPrep : Sub
+    data object JobTracker : Sub
+    data object LinkedIn : Sub
+    data object Resignation : Sub
+    data object Salary : Sub
+    data object NoticePeriod : Sub
+    data object Experience : Sub
+    data object PlagiarismChecker : Sub
+    data object UrlShortener : Sub
+}
+
+// ---------- Favourite this tool (heart in the tool header) ----------
+// Every tool/module screen shares the Screen() header; DigitalRoomApp
+// provides the current destination's favourite action through this local,
+// so the heart appears at the top of each tool with no per-screen wiring.
+// Detail screens (template/website edit, logs) and settings (Workspace)
+// get no heart. State is AppData.pinnedTools — the same list Home shows
+// and Create long-press toggles.
+class FavouriteToolAction(val tool: ToolDef, val isFavourite: Boolean, val toggle: () -> Unit)
+val LocalFavouriteTool = compositionLocalOf<FavouriteToolAction?> { null }
+
+fun favouriteToolIdFor(sub: Sub?, tab: Tab): String? = when (sub) {
+    null -> when (tab) {
+        Tab.Calendar -> "calendar"
+        Tab.Assets -> "assets"
+        else -> null // Home / Create / Workspace (settings) — no heart
+    }
+    is Sub.Editor -> "drafts"
+    Sub.BlogNew -> "blog"
+    Sub.Rules -> "rules"
+    Sub.Templates -> "templates"
+    Sub.Websites -> "websites"
+    Sub.Fashion -> "fashion"
+    is Sub.ImageStudio -> when (sub.mode) {
+        "Thumbnail" -> "thumbnail"
+        "Product" -> "product"
+        else -> "image"
+    }
+    Sub.Campaign -> "campaign"
+    is Sub.Composer -> "composer"
+    Sub.Approvals -> "approvals"
+    Sub.Seo -> "seo"
+    Sub.BulkSchedule -> "bulk"
+    Sub.Trends -> "trends"
+    Sub.Keywords -> "keywords"
+    Sub.LandingPage -> "landing"
+    Sub.UtmLinks -> "utm"
+    Sub.Competitors -> "competitors"
+    Sub.Reports -> "reports"
+    Sub.Invoices -> "invoices"
+    Sub.Analytics -> "analytics"
+    Sub.Brands -> "brands"
+    Sub.Automation -> "automation"
+    Sub.Hashtag -> "hashtag"
+    Sub.Repurpose -> "repurpose"
+    Sub.Hooks -> "hooks"
+    Sub.Replies -> "replies"
+    Sub.DmScripts -> "dm"
+    Sub.AdCopy -> "adcopy"
+    Sub.EmailWriter -> "email"
+    Sub.WhatsAppWriter -> "whatsapp"
+    Sub.PromptLibrary -> "prompts"
+    Sub.VideoScript -> "video"
+    Sub.BgRemover -> "bgremover"
+    Sub.Arena -> "arena"
+    Sub.Voice -> "voice"
+    Sub.CaptionGen -> "caption"
+    Sub.CvMaker -> "cv"
+    Sub.CoverLetter -> "cover"
+    Sub.InterviewPrep -> "interview"
+    Sub.JobTracker -> "job-tracker"
+    Sub.LinkedIn -> "linkedin"
+    Sub.Resignation -> "resignation"
+    Sub.Salary -> "salary"
+    Sub.NoticePeriod -> "notice-period"
+    Sub.Experience -> "experience"
+    Sub.PlagiarismChecker -> "plagiarism"
+    Sub.UrlShortener -> "shortener"
+    is Sub.PdfTool -> "pdf-" + sub.toolId
+    is Sub.CalcTool -> sub.toolId
+    is Sub.DocTool -> sub.toolId
+    is Sub.ExtraTool -> sub.toolId
+    is Sub.TemplateEdit, is Sub.WpEdit, Sub.Logs -> null
+}
+
+/** Toggle one favourite + honest toast (shared by heart and Create long-press). */
+fun toggleFavourite(tool: ToolDef, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit) {
+    var result = FavouriteToggle.Full
+    update { data ->
+        val (next, r) = toggleFavouriteTool(data.pinnedTools, tool.id)
+        result = r
+        data.copy(pinnedTools = next)
+    }
+    toast(when (result) {
+        FavouriteToggle.Added -> "${tool.title} added to Home favourites"
+        FavouriteToggle.Removed -> "${tool.title} removed from Home favourites"
+        FavouriteToggle.Full ->
+            "Favourites full (max $MAX_FAVOURITE_TOOLS) — remove one first"
+    })
+}
+
+fun favouriteAction(toolId: String?, d: AppData,
+                    update: ((AppData) -> AppData) -> Unit,
+                    toast: (String) -> Unit): FavouriteToolAction? {
+    val tool = toolId?.let { toolById(it) } ?: return null
+    return FavouriteToolAction(tool, tool.id in d.pinnedTools) {
+        toggleFavourite(tool, update, toast)
+    }
 }
 
 @Composable
@@ -213,6 +362,7 @@ fun DigitalRoomApp() {
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<AppData?>(null) }
     var tab by remember { mutableStateOf(Tab.Home) }
+    val scrollStates = remember { ScrollStateStore() }
     // Proper back stack: back = one step back (sub-screen -> parent,
     // tab -> Home, Home -> exit). Sheets/dialogs dismiss themselves first.
     var subStack by remember { mutableStateOf<List<Sub>>(emptyList()) }
@@ -300,6 +450,12 @@ fun DigitalRoomApp() {
         inverseSurface = TrueBlack, inverseOnSurface = Color.White, inversePrimary = Accent,
         error = Color(0xFFB3261E), onError = Color.White
     ), typography = AppTypography, shapes = AppShapes) {
+    CompositionLocalProvider(
+        LocalScrollStates provides scrollStates,
+        // Heart in the current tool's header (null on Home/Create/Workspace).
+        LocalFavouriteTool provides favouriteAction(
+            favouriteToolIdFor(sub, tab), d, ::update, ::toast)
+    ) {
 
     val onHome = false // v4: Home uses the same clean Paper surface
     Scaffold(
@@ -399,6 +555,29 @@ fun DigitalRoomApp() {
                     { tab = Tab.Workspace; clearSub() }, ::toast)
                 Sub.Voice -> VoiceScreen(d, ::update, { navigate(it) }, { back() },
                     { tab = Tab.Workspace; clearSub() }, ::toast)
+                is Sub.PdfTool -> PdfToolScreen(s.toolId, d, ::update, { navigate(it) }, { back() }, ::toast)
+                is Sub.DocTool -> DocToolScreen(s.toolId, d, ::update, { navigate(it) }, { back() }, ::toast)
+                is Sub.ExtraTool -> ExtraToolScreen(s.toolId, d, ::update, { navigate(it) }, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.CvMaker -> CvMakerScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.CoverLetter -> CoverLetterScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.InterviewPrep -> InterviewPrepScreen(d, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.JobTracker -> JobTrackerScreen(d, ::update, { back() }, ::toast)
+                Sub.LinkedIn -> LinkedInScreen(d, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Resignation -> ResignationScreen(d, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Salary -> SalaryScreen(d, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.NoticePeriod -> NoticePeriodScreen({ back() }, ::toast)
+                Sub.Experience -> ExperienceScreen({ back() }, ::toast)
+                is Sub.CalcTool -> CalcToolScreen(s.toolId, { back() }, ::toast)
+                Sub.PlagiarismChecker -> PlagiarismCheckerScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.UrlShortener -> UrlShortenerScreen(d, ::update, { back() }, ::toast)
                 Sub.CaptionGen -> CaptionGenScreen(d, ::update, { navigate(it) }, { back() }, ::toast) { tab = it; clearSub() }
             }
         }
@@ -490,6 +669,7 @@ fun DigitalRoomApp() {
             }
         )
     }
+    } // CompositionLocalProvider(LocalScrollStates)
     }
 }
 
@@ -750,7 +930,13 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
     }
 }
 
+/**
+ * Shared screen header. Inside a tool/module, a heart sits at the top-right:
+ * tap to favourite this tool (filled black heart) / tap again to remove.
+ * Favourites appear in Home's "Favourite tools" section near the top.
+ */
 @Composable fun Screen(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val favourite = LocalFavouriteTool.current
     Column(Modifier.fillMaxSize().background(Paper)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -759,9 +945,34 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                 Spacer(Modifier.width(12.dp))
             }
             Text(title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.6).sp, color = Ink, maxLines = 1)
+                letterSpacing = (-0.6).sp, color = Ink, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            if (favourite != null) {
+                Spacer(Modifier.width(8.dp))
+                FavouriteHeartButton(favourite)
+            }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), content = content)
+    }
+}
+
+/** White/black minimal heart: outline grey = not favourited, filled black = favourited. */
+@Composable fun FavouriteHeartButton(action: FavouriteToolAction) {
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (action.isFavourite) 1.12f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
+        label = "favouriteHeart")
+    Box(Modifier.size(44.dp).clip(CircleShape)
+        .background(if (action.isFavourite) AccentSoft else Soft)
+        .border(1.dp, Hairline, CircleShape)
+        .clickable { action.toggle() }, Alignment.Center) {
+        Icon(
+            if (action.isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (action.isFavourite) "Remove ${action.tool.title} from favourites"
+            else "Favourite this tool",
+            tint = if (action.isFavourite) Ink else Muted,
+            modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
     }
 }
 
@@ -939,7 +1150,8 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
     // Real counts only — bars are drafts / approvals / scheduled / assets / brands.
     val bars = listOf(d.drafts.size, pending, scheduled, d.assets.size, d.brands.size)
     val barMax = (bars.maxOrNull() ?: 0).coerceAtLeast(1)
-    LazyColumn(Modifier.fillMaxSize().background(Paper).padding(horizontal = 20.dp)) {
+    LazyColumn(state = rememberRestoredLazyListState("tab-home"),
+        modifier = Modifier.fillMaxSize().background(Paper).padding(horizontal = 20.dp)) {
         item {
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1002,6 +1214,38 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     ?: "Nothing scheduled yet — your queue, drafts and approvals live here.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
                 modifier = Modifier.padding(top = 12.dp))
+            // Favourite tools near the top of Home: ONLY tools the user
+            // favourited (heart inside a tool / long-press in Create).
+            SectionLabel("Favourite tools")
+            val favTools = favouriteTools(d.pinnedTools)
+            if (favTools.isEmpty()) {
+                EmptyStateGraphic(ArtKind.Favourites, "No favourite tools yet",
+                    "Open a tool and tap the heart at the top — it will live here for one-tap access.",
+                    actionLabel = "Browse tools") { goTab(Tab.Create) }
+                Spacer(Modifier.height(10.dp))
+            } else {
+                favTools.chunked(4).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { t ->
+                            HomeTile(Modifier.weight(1f), t.icon, t.title) {
+                                t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) }
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card)
+                .border(1.dp, Hairline, RoundedCornerShape(22.dp))
+                .clickable { goTab(Tab.Create) }.padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Apps, null, tint = Accent, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("All tools — search & favourite", fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+            }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(Modifier.weight(1f), darkCard = true, icon = Icons.Filled.Edit,
@@ -1033,29 +1277,6 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     Icon(Icons.Filled.ChevronRight, null, tint = OnAccent)
                 }
             }
-            SectionLabel("Favourite tools")
-            val favIds = d.pinnedTools.ifEmpty { DEFAULT_PINNED }.take(8)
-            val favTools = favIds.mapNotNull { toolById(it) }
-            favTools.chunked(4).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { t ->
-                        HomeTile(Modifier.weight(1f), t.icon, t.title) {
-                            t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) }
-                        }
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card)
-                .clickable { goTab(Tab.Create) }.padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Apps, null, tint = Accent, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("All tools — search & pin favourites", fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
-                Icon(Icons.Filled.ChevronRight, null, tint = Muted)
-            }
             SectionLabel("Modules")
             TileGrid(listOf(
                 Triple(Icons.Filled.DateRange, "Calendar") { goTab(Tab.Calendar) },
@@ -1081,24 +1302,18 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
 @Composable
 fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit,
                  goTab: (Tab) -> Unit, toast: (String) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val pinned = d.pinnedTools.ifEmpty { DEFAULT_PINNED }
-    fun togglePin(t: ToolDef) {
-        update { data ->
-            val cur = data.pinnedTools.ifEmpty { DEFAULT_PINNED }
-            data.copy(pinnedTools = if (t.id in cur) cur - t.id else (cur + t.id).take(8))
-        }
-        toast(if (t.id in pinned) "${t.title} removed from Home favourites"
-              else "${t.title} pinned to Home (max 8)")
-    }
+    var query by rememberRestoredValue("create-query", "")
+    // Same favourites list as the heart inside each tool + Home section.
+    val pinned = d.pinnedTools
+    fun togglePin(t: ToolDef) = toggleFavourite(t, update, toast)
     Screen("Create") {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("tab-create")) {
             item {
                 Text("What are we making today?", fontSize = 24.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp, color = Ink)
                 Spacer(Modifier.height(14.dp))
                 Field(query, { query = it }, "Search tools…")
-                Text("Long-press a tile to pin / unpin it on Home.",
+                Text("Long-press a tile to favourite it on Home — or tap the heart inside a tool.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
             val visible = ToolRegistry.filter { t ->
@@ -1106,13 +1321,15 @@ fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -
                     t.keywords.contains(query, true) || t.category.contains(query, true)
             }
             if (visible.isEmpty()) item {
-                Text("No tool matches \"$query\".", color = Muted, fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 20.dp))
+                Spacer(Modifier.height(20.dp))
+                EmptyStateGraphic(ArtKind.Search, "No tool matches \"$query\"",
+                    "Try a shorter word — like \"caption\", \"invoice\" or \"cv\" — or clear the search to see every tool.",
+                    actionLabel = "Clear search") { query = "" }
             }
             TOOL_CATEGORIES.forEach { cat ->
                 val tools = visible.filter { it.category == cat }
                 if (tools.isNotEmpty()) {
-                    item { SectionLabel(cat) }
+                    item { CategoryHeader(cat, tools.size) }
                     item {
                         tools.chunked(4).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1124,7 +1341,11 @@ fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -
                                         }
                                         if (t.id in pinned) Box(
                                             Modifier.align(Alignment.TopEnd).padding(6.dp)
-                                                .size(10.dp).clip(CircleShape).background(Accent))
+                                                .size(20.dp).clip(CircleShape).background(Accent),
+                                            Alignment.Center) {
+                                            Icon(Icons.Filled.Favorite, "Favourite",
+                                                tint = OnAccent, modifier = Modifier.size(12.dp))
+                                        }
                                     }
                                 }
                                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1193,6 +1414,7 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
     var siteMenu by remember { mutableStateOf(false) }
     var featured by remember { mutableStateOf(true) }
     var media by remember { mutableStateOf(true) }
+    var checkOriginality by remember { mutableStateOf(true) }
     var mediaCount by remember { mutableStateOf(2) }
     var busy by remember { mutableStateOf<String?>(null) }
     val template = d.templates.firstOrNull { it.id == templateId } ?: d.templates.first()
@@ -1295,14 +1517,29 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
                 }
             }
             val bodyText = if (article.isNotBlank()) article else brief
+            // Plagiarism/originality (#12): fast local check vs the user's
+            // own saved drafts/posts right after generation; the full
+            // local + AI check and the save/publish gate live in Content
+            // Studio. Result is stored on the draft.
+            val plag = if (checkOriginality && article.isNotBlank())
+                analyzePlagiarism(bodyText, plagiarismSources(d)) else null
             val draft = Draft(id, topic, bodyText, d.activeBrandId, System.currentTimeMillis(),
                 template.id, websiteId = site?.id ?: "",
-                featuredImagePath = featuredPath, mediaPaths = mediaPaths)
+                featuredImagePath = featuredPath, mediaPaths = mediaPaths,
+                plagiarismSimilarity = plag?.similarityPercent ?: -1,
+                plagiarismCheckedAt = plag?.checkedAt ?: 0,
+                plagiarismFlaggedCount = plag?.flagged?.size ?: 0)
             update { it.copy(drafts = listOf(draft) + it.drafts) }
             busy = null
+            val plagNote = when {
+                plag == null -> ""
+                plag.needsWarning -> " Originality warning: ${plag.similarityPercent}% similar " +
+                    "to your saved drafts/posts — review highlighted sentences in Content Studio."
+                else -> " Originality: ${plag.similarityPercent}% local similarity."
+            }
             toast(when {
-                notes.isEmpty() -> "Complete draft created with ${template.name}"
-                article.isNotBlank() -> "Draft created. " + notes.first()
+                notes.isEmpty() -> "Complete draft created with ${template.name}.$plagNote"
+                article.isNotBlank() -> "Draft created. " + notes.first() + plagNote
                 else -> "Brief draft saved. " + notes.first()
             })
             go(Sub.Editor(id))
@@ -1310,7 +1547,7 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
     }
 
     Screen("New blog post", onBack = { go(Sub.Editor(null)) }) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("blog-new")) {
             item {
                 TemplateDropdown(d, templateId) { t ->
                     templateId = t.id; update { it.copy(selectedTemplateId = t.id) }
@@ -1376,6 +1613,17 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
                             Text("Images placed between article sections", color = Muted, fontSize = 12.sp)
                         }
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checkOriginality, { checkOriginality = it },
+                            colors = CheckboxDefaults.colors(checkedColor = Accent, checkmarkColor = OnAccent))
+                        Column(Modifier.weight(1f)) {
+                            Text("Plagiarism / originality check", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
+                            Text("After generating, compare with your saved drafts/posts. " +
+                                "Full check + AI analysis in Content Studio before publishing. " +
+                                "Not a web plagiarism database check.",
+                                color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                    }
                     if (media) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(start = 12.dp, top = 4.dp)) {
@@ -1427,17 +1675,39 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
     var confirmPublish by remember { mutableStateOf(false) }
     var publishResult by remember { mutableStateOf<String?>(null) }
     var siteMenu by remember { mutableStateOf(false) }
+    // Plagiarism / originality check (#12) — shared engine in OriginalityTools.kt
+    var plagReport by remember(draftId) { mutableStateOf<PlagiarismReport?>(null) }
+    var plagCheckedText by remember(draftId) { mutableStateOf("") }
+    var plagAi by remember(draftId) { mutableStateOf<AiOriginality?>(null) }
+    var plagAiError by remember(draftId) { mutableStateOf<String?>(null) }
+    var plagChecking by remember { mutableStateOf(false) }
+    var plagRewriting by remember { mutableStateOf(false) }
+    var plagRewrites by remember(draftId) { mutableStateOf<List<String>>(emptyList()) }
+    var plagGateAction by remember { mutableStateOf<String?>(null) } // "save" | "publish"
     val words = body.trim().split(Regex("\\s+")).count { it.isNotBlank() }
     val template = d.templates.firstOrNull { it.id == templateId } ?: d.templates.first()
     val site = d.wpSites.firstOrNull { it.id == siteId }
 
     fun saveDraft(showToast: Boolean = true) {
         val id = existing?.id ?: newId()
+        // Save the latest check result with the draft — only when it was
+        // run on exactly this text; otherwise keep prior metadata for an
+        // unchanged draft, or reset to "not checked" for edited text.
+        val freshReport = plagReport?.takeIf { plagCheckedText == body }
+        val keepPrior = freshReport == null && existing != null && existing.body == body
         val draft = Draft(id, title.ifBlank { "Untitled" }, body, existing?.brandId ?: d.activeBrandId,
             System.currentTimeMillis(), templateId,
             websiteId = siteId.ifBlank { existing?.websiteId ?: "" },
             featuredImagePath = existing?.featuredImagePath ?: "",
-            mediaPaths = existing?.mediaPaths ?: emptyList())
+            mediaPaths = existing?.mediaPaths ?: emptyList(),
+            plagiarismSimilarity = freshReport?.similarityPercent
+                ?: if (keepPrior) existing!!.plagiarismSimilarity else -1,
+            plagiarismCheckedAt = freshReport?.checkedAt
+                ?: if (keepPrior) existing!!.plagiarismCheckedAt else 0,
+            plagiarismAiRisk = plagAi?.takeIf { plagCheckedText == body }?.risk
+                ?: if (keepPrior) existing!!.plagiarismAiRisk else "",
+            plagiarismFlaggedCount = freshReport?.flagged?.size
+                ?: if (keepPrior) existing!!.plagiarismFlaggedCount else 0)
         update { it.copy(drafts = listOf(draft) + it.drafts.filter { x -> x.id != id }) }
         if (showToast) toast("Draft saved on this phone")
     }
@@ -1513,8 +1783,93 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
         }
     }
 
+
+    // ---------- Plagiarism check + save/publish gate (#12) ----------
+    fun plagWarnNeeded(report: PlagiarismReport, aiResult: AiOriginality?): Boolean =
+        report.needsWarning || aiResult?.needsWarning == true
+
+    fun runPlagCheck(includeAi: Boolean,
+                     onDone: (PlagiarismReport, AiOriginality?) -> Unit = { _, _ -> }) {
+        if (body.isBlank()) { toast("Write or generate the article first"); return }
+        if (plagChecking) return
+        plagChecking = true
+        plagRewrites = emptyList()
+        val snapshot = body
+        scope.launch {
+            val outcome = runPlagiarismCheck(d, snapshot, existing?.id, includeAi)
+            plagReport = outcome.report
+            plagAi = outcome.ai
+            plagAiError = outcome.aiError
+            plagCheckedText = snapshot
+            plagChecking = false
+            onDone(outcome.report, outcome.ai)
+        }
+    }
+
+    fun applyPlagRewrites(rewrites: List<String>) {
+        val report = plagReport ?: return
+        val (newBody, applied) = applySentenceRewrites(body, report.flagged, rewrites)
+        if (applied > 0) {
+            body = newBody
+            toast("Applied $applied rewrite${if (applied == 1) "" else "s"} — check again before publishing")
+        } else toast("Rewrites could not be matched into the article — copy them from the report instead")
+    }
+
+    fun rewriteFlaggedSentences(applyAfter: Boolean = false) {
+        val report = plagReport ?: return
+        if (report.flagged.isEmpty()) {
+            toast("No flagged sentences to rewrite — see the suggestions in the report")
+            return
+        }
+        if (!aiReady(d)) {
+            toast("AI rewrite needs your ${d.defaultTextProvider} key + model in Workspace")
+            return
+        }
+        if (plagRewriting) return
+        plagRewriting = true
+        scope.launch {
+            when (val r = runAiRewriteFlagged(d, report.flagged)) {
+                is Ai.Result.Ok -> {
+                    plagRewrites = r.value
+                    if (applyAfter) applyPlagRewrites(r.value)
+                }
+                is Ai.Result.Err -> toast(r.message)
+            }
+            plagRewriting = false
+        }
+    }
+
+    /**
+     * Gate before Save draft / Publish: never hard-blocks. A fresh check
+     * above 30% local similarity, or AI-flagged, warns first. Text that
+     * was never checked gets a fast local check automatically (no AI
+     * cost); the full local + AI check is the button in the section below.
+     */
+    fun plagGate(action: String, proceed: () -> Unit) {
+        val report = plagReport
+        if (report != null && plagCheckedText == body) {
+            if (plagWarnNeeded(report, plagAi)) plagGateAction = action else proceed()
+            return
+        }
+        // Unchanged draft with a saved low-risk result: no need to re-check.
+        if (existing != null && existing.body == body &&
+            existing.plagiarismSimilarity in 0..PLAGIARISM_WARN_PERCENT &&
+            existing.plagiarismAiRisk != "Medium" && existing.plagiarismAiRisk != "High") {
+            proceed()
+            return
+        }
+        runPlagCheck(includeAi = false) { fresh, _ ->
+            if (fresh.needsWarning) plagGateAction = action else proceed()
+        }
+    }
+
+    fun attemptSaveDraft() = plagGate("save") { saveDraft() }
+    fun attemptPublish() = plagGate("publish") {
+        if (wpStatus == "publish") confirmPublish = true else publish()
+    }
+
     Screen("Content Studio", onBack = back) {
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(state = rememberRestoredLazyListState("editor-${draftId ?: "new"}"), modifier = Modifier.weight(1f)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(d.activeBrand.name, true) {}
@@ -1549,7 +1904,9 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton("Save draft", Modifier.weight(1f)) {
-                        if (title.isBlank() && body.isBlank()) toast("Nothing to save yet") else saveDraft()
+                        if (title.isBlank() && body.isBlank()) toast("Nothing to save yet")
+                        else if (body.isBlank()) saveDraft()
+                        else attemptSaveDraft()
                     }
                     PillButton(if (generating) "Generating…" else "Generate with AI", Modifier.weight(1f), dark = false) {
                         if (!generating) {
@@ -1557,6 +1914,51 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                             else if (body.length > 400) confirmGenerate = true else generate()
                         }
                     }
+                }
+                SectionLabel("Plagiarism / originality check")
+                CardBox(Modifier.fillMaxWidth()) {
+                    Text("Check this article before saving or publishing: similarity score, " +
+                        "highlighted similar sentences, and rewrite help.",
+                        color = Ink, fontSize = 13.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.height(8.dp))
+                    PlagiarismHonestyNote()
+                    if (plagReport == null && existing != null && existing.body == body &&
+                        existing.plagiarismSimilarity >= 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Last saved check: ${existing.plagiarismSimilarity}% local similarity" +
+                            (if (existing.plagiarismFlaggedCount > 0)
+                                ", ${existing.plagiarismFlaggedCount} flagged sentence(s)" else "") +
+                            (if (existing.plagiarismAiRisk.isNotBlank())
+                                ", AI risk ${existing.plagiarismAiRisk}" else "") +
+                            (if (existing.plagiarismCheckedAt > 0)
+                                " · ${fmtDateTime(existing.plagiarismCheckedAt)}" else ""),
+                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    PillButton(if (plagChecking) "Checking…" else
+                        if (aiReady(d)) "Check article (local + AI)" else "Check article",
+                        Modifier.fillMaxWidth()) {
+                        if (!plagChecking) runPlagCheck(includeAi = true)
+                    }
+                    if (plagChecking) {
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Hairline)
+                    }
+                    if (plagReport != null && plagCheckedText != body) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Article changed since the last check — the score below is for the " +
+                            "previous text. Save/Publish will re-check automatically.",
+                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
+                plagReport?.let { report ->
+                    Spacer(Modifier.height(12.dp))
+                    PlagiarismReportCard(report, plagAi, plagAiError, aiReady(d),
+                        plagRewriting, plagRewrites,
+                        onAiCheck = { runPlagCheck(includeAi = true) },
+                        onRewrite = { rewriteFlaggedSentences() },
+                        onApplyRewrites = { applyPlagRewrites(plagRewrites) },
+                        toast = toast)
                 }
                 SectionLabel("Publish to website")
                 if (d.wpSites.isEmpty()) {
@@ -1600,8 +2002,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                             publishing -> {}
                             site == null -> toast("Select a website first")
                             title.isBlank() || body.isBlank() -> toast("Headline and article text needed")
-                            wpStatus == "publish" -> confirmPublish = true
-                            else -> publish()
+                            else -> attemptPublish()
                         }
                     }
                     publishResult?.let { res ->
@@ -1615,8 +2016,11 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                         }
                     }
                 }
-                if (d.drafts.isNotEmpty()) {
-                    SectionLabel("Saved drafts")
+                SectionLabel("Saved drafts")
+                if (d.drafts.isEmpty()) {
+                    EmptyStateGraphic(ArtKind.Drafts, "No saved drafts yet",
+                        "Write or generate an article above and save it — drafts stay on this phone and appear here to reopen anytime.")
+                    Spacer(Modifier.height(12.dp))
                 }
             }
             items(d.drafts) { dr ->
@@ -1648,6 +2052,57 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                 Text("Publish", color = Ink, fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = { confirmPublish = false }) { Text("Cancel", color = Muted) } })
     }
+    plagGateAction?.let { action ->
+        val report = plagReport
+        AlertDialog(onDismissRequest = { plagGateAction = null }, containerColor = Card,
+            title = { Text("Originality warning", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    Text(buildString {
+                        if (report != null) {
+                            append("${report.similarityPercent}% local similarity with your saved " +
+                                "drafts/posts")
+                            if (report.flagged.isNotEmpty())
+                                append(", ${report.flagged.size} flagged sentence(s)")
+                            append(". ")
+                        }
+                        plagAi?.let {
+                            if (it.needsWarning)
+                                append("AI originality opinion: ${it.risk} risk. ")
+                        }
+                        append("This is not a web plagiarism database check — but rewriting the " +
+                            "highlighted sentences is safer before you " +
+                            if (action == "save") "save this draft." else "publish.")
+                    }, fontSize = 14.sp, lineHeight = 20.sp, color = Ink)
+                    Spacer(Modifier.height(16.dp))
+                    PillButton("Rewrite flagged sentences", Modifier.fillMaxWidth()) {
+                        plagGateAction = null
+                        rewriteFlaggedSentences(applyAfter = true)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    PillButton("Check again (local + AI)", Modifier.fillMaxWidth(), dark = false) {
+                        plagGateAction = null
+                        runPlagCheck(includeAi = true) { fresh, freshAi ->
+                            if (plagWarnNeeded(fresh, freshAi)) plagGateAction = action
+                            else toast("Check passed — you can ${if (action == "save") "save" else "publish"} now")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    PillButton("Continue anyway", Modifier.fillMaxWidth(), dark = false) {
+                        plagGateAction = null
+                        if (action == "save") saveDraft()
+                        else if (wpStatus == "publish") confirmPublish = true
+                        else publish()
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { plagGateAction = null }) {
+                    Text("Cancel", color = Muted)
+                }
+            })
+    }
 }
 
 
@@ -1657,7 +2112,7 @@ fun RulesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) ->
     var newRule by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf("Brand") }
     Screen("Writing Rules", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("rules")) {
             item {
                 CardBox {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1712,7 +2167,7 @@ fun TemplatesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
         Text("Add your own templates and rules. Pick one from the dropdown in Content Studio when writing or generating.",
             color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(state = rememberRestoredLazyListState("templates"), modifier = Modifier.weight(1f)) {
             items(d.templates) { t ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1797,7 +2252,7 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
             }
             Spacer(Modifier.height(12.dp))
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(state = rememberRestoredLazyListState("websites"), modifier = Modifier.weight(1f)) {
             items(d.wpSites) { s ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1852,7 +2307,7 @@ fun WpEditScreen(d: AppData, id: String?, update: ((AppData) -> AppData) -> Unit
     }
 
     Screen(if (existing == null) "Add Website" else "Edit Website", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("wp-edit-${id ?: "new"}")) {
             item {
                 CardBox(Modifier.fillMaxWidth()) {
                     Text("How to get an Application Password", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -2240,7 +2695,7 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
     }
 
     Screen("Social Composer", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("composer-${postId ?: "new"}")) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Chip(d.activeBrand.name, true) {}
@@ -2602,10 +3057,12 @@ fun ApprovalsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
         Text("Nothing publishes without your yes.", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Editing after approval sends a post back here automatically once publishing is connected.",
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 8.dp))
-        if (pending.isEmpty()) Text("All clear — no approvals waiting.", color = Muted, fontSize = 14.sp)
+        if (pending.isEmpty()) EmptyStateGraphic(ArtKind.Approvals,
+            "All clear — no approvals waiting",
+            "When a post is ready, it will wait here for your yes before anything publishes.")
         else Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
             .background(Soft).padding(horizontal = 16.dp, vertical = 16.dp)) {
-            LazyColumn { items(pending) { p -> PostRow(d, p, update, go, toast) } }
+            LazyColumn(state = rememberRestoredLazyListState("approvals")) { items(pending) { p -> PostRow(d, p, update, go, toast) } }
         }
     }
 }
@@ -2661,7 +3118,7 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
                 toneWords = toneWords.trim()) else b }) }
     }
     Screen("Brands", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("brands")) {
             items(d.brands) { b ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2805,10 +3262,12 @@ fun AssetsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (Str
         PillButton("+ Add image", Modifier.fillMaxWidth()) { pick() }
         Spacer(Modifier.height(12.dp))
         if (d.assets.isEmpty()) {
-            Text("No assets yet.", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text("Model photos, garments, product shots and generated images live here per brand.", color = Muted, fontSize = 13.sp)
+            EmptyStateGraphic(ArtKind.Assets, "No assets yet",
+                "Model photos, garments, product shots and generated images live here per brand. Add your first image to reuse it across tools.",
+                actionLabel = "Add image") { pick() }
         } else {
-            LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LazyVerticalGrid(GridCells.Fixed(3), state = rememberRestoredGridState("tab-assets"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(d.assets) { a ->
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Soft)) {
@@ -2859,7 +3318,7 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
     }
 
     Screen("Caption Generator", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("caption-gen")) {
             item {
                 Field(topic, { topic = it }, "What is this post about?", singleLine = false, minLines = 2)
                 SectionLabel("Platform")
@@ -3030,7 +3489,7 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
     }
 
     Screen("Hashtag Generator", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("hashtag")) {
             item {
                 Text("Paste your caption — AI makes 6 variations, 5 hashtags each. Use any one.",
                     color = Muted, fontSize = 12.sp)
@@ -3182,7 +3641,7 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             }
         }
     }
-    val workspaceListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val workspaceListState = rememberRestoredLazyListState("tab-workspace")
     val workspaceScope = rememberCoroutineScope()
     Screen("Workspace") {
         LazyColumn(state = workspaceListState) {
@@ -3316,7 +3775,9 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                     "• ${imp.savedCaptions.size} saved captions\n" +
                     "• ${imp.trends.size} trends, ${imp.keywordPlans.size} keyword plans\n" +
                     "• ${imp.competitors.size} competitors, ${imp.utmLinks.size} UTM links\n" +
-                    "• ${imp.invoices.size} invoices/quotations\n" +
+                    "• ${imp.invoices.size} invoices/quotations, ${imp.invoiceClients.size} clients, ${imp.invoiceSavedItems.size} saved services\n" +
+                    "• ${imp.landingTemplates.size} landing templates\n" +
+                    "• ${imp.cvs.size} CVs, ${imp.coverLetters.size} cover letters\n" +
                     "• ${imp.apiKeys.count { it.value.isNotBlank() }} API keys",
                     fontSize = 14.sp, lineHeight = 20.sp, color = Ink)
             },

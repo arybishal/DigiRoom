@@ -66,7 +66,8 @@ val BG_MODELS = listOf(
         rangeNormalize = true),
 )
 
-const val BG_QUICK = "quick"
+/** Default model before any download / after migration from the removed Quick option. */
+const val BG_DEFAULT_MODEL_ID = "modnet"
 
 fun bgModelById(id: String): BgModel? = BG_MODELS.firstOrNull { it.id == id }
 
@@ -79,9 +80,12 @@ fun bgModelDownloaded(context: Context, model: BgModel): Boolean {
 fun formatMb(bytes: Long): String =
     if (bytes <= 0) "0 MB" else String.format("%.1f MB", bytes / 1048576.0)
 
-fun loadBgModelChoice(context: Context): String =
-    context.getSharedPreferences("digiroom", Context.MODE_PRIVATE)
-        .getString("bg_model", BG_QUICK) ?: BG_QUICK
+fun loadBgModelChoice(context: Context): String {
+    val saved = context.getSharedPreferences("digiroom", Context.MODE_PRIVATE)
+        .getString("bg_model", BG_DEFAULT_MODEL_ID)
+    // Migrate the removed "quick" choice (and any unknown id) to the default model.
+    return if (saved != null && bgModelById(saved) != null) saved else BG_DEFAULT_MODEL_ID
+}
 
 fun saveBgModelChoice(context: Context, id: String) {
     context.getSharedPreferences("digiroom", Context.MODE_PRIVATE)
@@ -298,17 +302,6 @@ fun BgModelPicker(
                 .padding(horizontal = 12.dp, vertical = 8.dp))
     }
     Spacer(Modifier.height(12.dp))
-
-    // Quick built-in (ML Kit) option
-    ModelCard(
-        name = "Quick (built-in)", tag = "NO DOWNLOAD",
-        description = "Built-in subject segmentation via Google Play services. Fast and good for everyday photos, people and products.",
-        sizeLabel = "Built-in", license = "Google ML Kit",
-        selected = selectedId == BG_QUICK, downloaded = true,
-        downloading = false, progress = 0f,
-        onClick = { onSelect(BG_QUICK) }, onDownload = null, onDelete = null,
-        showCache = showCache, cacheBytes = 0L)
-    Spacer(Modifier.height(10.dp))
 
     BG_MODELS.forEach { model ->
         val downloaded = remember(refreshKey, downloadingId) { bgModelDownloaded(context, model) }

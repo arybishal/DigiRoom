@@ -46,18 +46,26 @@ and approval before anything goes live.
 - **Caption Bank Pro** — search, categories, favourites and use counts.
 - **Brand Voice** — paste sample posts in Brands; AI learns your style and
   every generator writes in that voice.
-- **Tool catalogue** — Create tab with search + categories; long-press a
-  tile to pin it to Home favourites (max 8).
+- **Tool catalogue** — Create tab with global search + categories by
+  platform/purpose (Social Media, Instagram, Facebook, WhatsApp, YouTube,
+  TikTok, WordPress, Content, Marketing, Business, AI Studio, Job,
+  Calculators, Converters, Developer Tools, Text Tools, SEO Tools,
+  PDF Tools, Manage; empty categories hidden, header shows tool count);
+  tap the heart
+  at the top of any tool (or long-press its tile) to favourite it — Home's
+  "Favourite tools" section near the top shows only your favourites (max 8).
 - **Plan & sell tools (v0.6)** — Calendar Pro (month/week/list views +
   best-time guidance), Bulk Schedule (CSV import or one-caption-per-line
   queue), Post Preview (Instagram/Facebook/TikTok mockups in Composer and
-  Calendar), Trend Tracker (save trends → AI content ideas), SEO Toolkit
+  Calendar), Trend Tracker (Find Trends: pick a country → live Google
+  Trends list, filter by niche, save trends → AI content ideas; AI niche
+  ideas labelled as ideas, not live data), SEO Toolkit
   (meta titles/descriptions, FAQ schema JSON-LD, internal-link ideas from
   your real drafts), Keyword Planner (clusters + intent, no invented
-  search volume), Landing Page Copy (save as draft), UTM Link Builder +
+  search volume), Landing Page (12 ready templates — product launch, e-commerce, lead magnet, webinar, app, agency, restaurant, course, coming soon, sale, WhatsApp order, portfolio — select, edit sections, AI fill/rewrite, copy/draft/single-file HTML export/WordPress draft, duplicate & save your own templates; AI Writer mode kept), UTM Link Builder +
   QR code, Competitor Tracker (gap analysis from your own notes — no
   scraping), Client Reports (real activity counts, share text/PDF) and
-  Invoice/Quotation Maker (tax/discount totals, PDF share).
+  Invoice/Quotation Maker Pro (7 templates with styled PDF, saved clients & services, business profile with logo/payment details, AI quick create, duplicate/recurring monthly, shipping, partial payment + balance due, due date/overdue).
 - **AI providers (BYOK)** — collapsible provider cards in Workspace: tap to
   open, paste your Gemini / OpenAI / **Groq / OpenRouter / OpenCode (Zen) / TokenRouter** /
   Replicate key, **Save key** (models load
@@ -90,13 +98,50 @@ and approval before anything goes live.
   Publishing modes: Manual / Approval / Automatic.
 - **Back button** — one step back through screens, tab → Home, Home → exit.
 - **Background Remover (v0.7, models v0.8.1)** — Tools → AI Studio: pick a
-  photo and a model — Quick built-in ML Kit, or download MODNet (~6.3 MB,
+  photo and download one of 3 models — MODNet (~6.3 MB,
   portraits, Apache-2.0), ORMBG (~42.3 MB, products, Apache-2.0) or BEN2
   (~208.9 MB, fine detail, MIT) ONNX models from Hugging Face; models run
   100% on-device via ONNX Runtime, work offline after download, and can be
-  deleted in Manage Cache. Preview
-  on checkerboard, choose transparent/white/black/indigo/custom color, save
-  PNG to gallery, share, save to Assets, or send straight to Social Composer.
+  deleted in Manage Cache. After removal an **editor** opens: change the
+  background (transparent, e-commerce white, studio gradients, custom color,
+  or an AI-generated scene — Studio/Office/Outdoor/Cafe/Luxury/Nature/Custom
+  with an editable auto-written prompt, using your Gemini/OpenAI key), add a
+  **realistic shadow** generated from the subject shape (Contact/Floor/Drop,
+  intensity/softness/offset sliders), or tap **E-commerce mode** for white
+  background + soft shadow at 1:1. Export Original/1:1/4:5/9:16, save PNG to
+  gallery, share, save to Assets, or send straight to Social Composer.
+- **PDF Tools** — Tools → PDF Tools, fully on-device (PdfBox-Android,
+  no upload): PDF Editor hub, Merge, Split (ranges/every page), Extract
+  Pages, Delete Pages, Rotate, Reorder, Images to PDF, PDF to Images
+  (PNG/JPG), Compress (image recompression, honest before/after size),
+  Page Numbers, Watermark, PDF Viewer (previews + metadata), Protect with
+  password and Unlock (with the password). Outputs save to
+  Download/DigitalRoom, share, or save to Assets. Protected/corrupt PDFs
+  show honest errors and ask for the password.
+- **Job — CV/Resume Maker + Cover Letter Maker** — Tools → Job: 18
+  ATS-friendly CV templates (Classic/Modern ATS, Minimal, Professional,
+  Executive, Creative ATS-safe, Fresher, Developer, Designer, Marketing,
+  Sales, Healthcare, Finance, Two-column, Compact 1-page…), AI generate a
+  full CV from minimal details, AI fill/rewrite per box (summary, skills,
+  experience bullets corrected professionally — never invents employers or
+  metrics), heuristic ATS keyword check against a pasted job description
+  (score, matched/missing keywords, basic checks), multiple CVs
+  save/duplicate/delete, styled selectable-text PDF + share text. Cover
+  Letter Maker: Formal/Modern/Short templates × tone, matched to a saved
+  CV + job description, AI generate/rewrite, save, PDF/share.
+- **Calculators & utilities (55 tools)** — curated from primefreetools.com
+  (plan: `docs-v2/CALCULATORS_PLAN.md`), all on-device, no duplicates:
+  **Calculators** (Percentage, Compound/Simple Interest, Loan EMI, Mortgage,
+  SIP, Profit Margin, Discount, GST/VAT, Tip, Salary/Hourly, Overtime, BMI,
+  BMR & TDEE, Body Fat, Ideal Weight, Age, Date Difference, Pregnancy Due
+  Date with disclaimer, GPA, Pizza/Party, Dog Age), **Converters** (Length,
+  Weight, Temperature, Area, Volume, Speed, Data, Currency with manual rate,
+  Number Base, Roman Numerals, Time Zone), **Developer Tools** (JSON
+  Formatter, JSON ↔ CSV, Base64, URL Encode/Decode, UUID, Password
+  Generator, Hash, Regex Tester, Cron Explainer, Color Converter, Slug),
+  **Text Tools** (Word Counter, Case Converter, Lorem Ipsum, Remove
+  Duplicate Lines, Sort Lines, Find & Replace, Text Diff) and **SEO Tools**
+  extras (Keyword Density, Meta Title Width, Robots.txt, LLMS.txt).
 - **Workspace = settings only** — AI providers, Social accounts, Websites,
   theme, publishing mode, Backup and App updates. Brands, Writing Rules,
   Approvals, Automation and Hashtag Generator live in Tools (no duplicates).

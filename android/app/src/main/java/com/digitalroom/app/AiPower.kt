@@ -220,7 +220,7 @@ fun ModelArenaScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     }
 
     Screen("Model Arena", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("arena")) {
             item {
                 Text("Same prompt, two models side by side. Pick the winner — copying saves it.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -380,13 +380,22 @@ fun ImageStudioProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                          go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit,
                          initialMode: String = "Generate") {
     var mode by remember { mutableStateOf(initialMode) }
-    Screen("AI Image Studio", onBack = back) {
-        ChipRow(listOf("Generate", "Thumbnail", "Product"), mode) { mode = it }
-        Spacer(Modifier.height(6.dp))
-        when (mode) {
-            "Thumbnail" -> ThumbnailMode(d, update, go, toast)
-            "Product" -> ProductMode(d, update, go, toast)
-            else -> GenerateMode(d, update, go, toast)
+    // Header heart follows the visible mode (AI Image / Thumbnail / Product Photo).
+    val favouriteId = when (mode) {
+        "Thumbnail" -> "thumbnail"
+        "Product" -> "product"
+        else -> "image"
+    }
+    CompositionLocalProvider(
+        LocalFavouriteTool provides favouriteAction(favouriteId, d, update, toast)) {
+        Screen("AI Image Studio", onBack = back) {
+            ChipRow(listOf("Generate", "Thumbnail", "Product"), mode) { mode = it }
+            Spacer(Modifier.height(6.dp))
+            when (mode) {
+                "Thumbnail" -> ThumbnailMode(d, update, go, toast)
+                "Product" -> ProductMode(d, update, go, toast)
+                else -> GenerateMode(d, update, go, toast)
+            }
         }
     }
 }
@@ -404,7 +413,7 @@ private fun GenerateMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var results by remember { mutableStateOf<List<String>>(emptyList()) }
     val hasImageKey = !d.apiKeys["Google Gemini"].isNullOrBlank() ||
         !d.apiKeys["OpenAI"].isNullOrBlank()
-    LazyColumn {
+    LazyColumn(state = rememberRestoredLazyListState("image-generate")) {
         item {
             Text("Generate images with your Gemini or OpenAI key. Results save to Assets on tap.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -477,7 +486,7 @@ private fun ThumbnailMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var results by remember { mutableStateOf<List<String>>(emptyList()) }
     val hasImageKey = !d.apiKeys["Google Gemini"].isNullOrBlank() ||
         !d.apiKeys["OpenAI"].isNullOrBlank()
-    LazyColumn {
+    LazyColumn(state = rememberRestoredLazyListState("image-thumbnail")) {
         item {
             Text("YouTube thumbnail (16:9) with big title text, plus AI title ideas.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -646,7 +655,7 @@ private fun ProductMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
         }
     }
 
-    LazyColumn {
+    LazyColumn(state = rememberRestoredLazyListState("image-product")) {
         item {
             Text("Pick a product photo — on-device AI cuts out the product, then puts it " +
                 "on a poster, clean background, or an AI-generated scene.",
@@ -807,7 +816,7 @@ fun VoiceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     }
 
     Screen("Voice to Content", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("voice")) {
             item {
                 Text("Speak a note — AI turns it into captions, a blog draft or a video script.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -1012,7 +1021,7 @@ fun AutomationRecipesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     }
 
     Screen("Automation Recipes", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("automation")) {
             item {
                 Text("Recipes generate ideas on a schedule using your AI key and save them " +
                     "below — nothing is posted automatically. Android may delay a run to " +

@@ -26,7 +26,14 @@ data class Draft(val id: String, val title: String, val body: String, val brandI
                  val templateId: String = "expert",
                  val websiteId: String = "", // WpSite id selected in Content Studio
                  val featuredImagePath: String = "", // app-private file path
-                 val mediaPaths: List<String> = emptyList()) // in-article image file paths
+                 val mediaPaths: List<String> = emptyList(), // in-article image file paths
+                 // Plagiarism/originality check metadata (change #12), all
+                 // defaulted so old JSON/backups decode. -1 = never checked.
+                 // Local similarity vs the user's own drafts/posts only.
+                 val plagiarismSimilarity: Int = -1,
+                 val plagiarismCheckedAt: Long = 0,
+                 val plagiarismAiRisk: String = "", // Low | Medium | High | ""
+                 val plagiarismFlaggedCount: Int = 0)
 data class ArticleTemplate(val id: String, val name: String, val text: String) // empty text = bundled Expert asset
 data class WpSite(val id: String, val name: String, val url: String, val username: String, val appPassword: String)
 data class Post(
@@ -94,13 +101,47 @@ data class UtmLink(
     val id: String, val label: String, val url: String, val createdAt: Long
 )
 
+/** One shortened link from the URL Shortener tool (change #13). */
+data class ShortLink(
+    val id: String, val longUrl: String, val shortUrl: String,
+    val provider: String, // is.gd | v.gd | TinyURL
+    val alias: String = "", val createdAt: Long = 0
+)
+
 data class InvoiceItem(val description: String, val qty: Double, val rate: Double)
 
 data class Invoice(
     val id: String, val number: String, val type: String, // Invoice | Quotation
     val client: String, val items: List<InvoiceItem>, val taxPercent: Double,
     val discount: Double, val currency: String, val status: String, // Draft | Sent | Paid
-    val note: String, val createdAt: Long
+    val note: String, val createdAt: Long,
+    // Invoice Pro (change #8) — all defaulted so old JSON/backups decode.
+    val templateId: String = "classic",
+    val clientId: String = "",
+    val clientContact: String = "", val clientAddress: String = "",
+    val clientTaxId: String = "",
+    val shipping: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    val dueAt: Long = 0, // 0 = no due date
+    val recurringMonthly: Boolean = false
+)
+
+/** Saved invoice client — reuse across invoices. */
+data class InvoiceClient(
+    val id: String, val name: String, val contact: String = "",
+    val address: String = "", val taxId: String = "", val createdAt: Long = 0
+)
+
+/** Saved product/service line — tap to add to an invoice. */
+data class SavedInvoiceItem(
+    val id: String, val name: String, val rate: Double,
+    val currency: String = "NPR", val unit: String = "", val createdAt: Long = 0
+)
+
+/** Business details printed on every invoice (logo = picked image uri). */
+data class BusinessProfile(
+    val name: String = "", val address: String = "", val contact: String = "",
+    val taxId: String = "", val paymentDetails: String = "", val logoUri: String = ""
 )
 
 // ---- v0.8.0 "AI power" models ----
@@ -114,6 +155,112 @@ data class Recipe(
     val topic: String, val frequency: String, // Daily | Weekly
     val hour: Int = 9, val enabled: Boolean = true,
     val lastRunAt: Long = 0, val createdAt: Long = 0
+)
+
+// ---- Landing page templates (user-saved; built-ins live in LandingTemplates.kt) ----
+data class LandingSection(
+    val key: String, // hero | benefits | features | how | testimonials | pricing | faq | final | custom
+    val title: String,
+    val headline: String = "", // hero/final headline
+    val body: String = "",     // sub-headline (hero/final) or section copy
+    val cta: String = ""       // CTA button text (hero/final)
+)
+data class LandingTemplate(
+    val id: String, val name: String, val category: String, val goal: String,
+    val sections: List<LandingSection>, val createdAt: Long = 0
+)
+
+// ---- Job: CV / Resume + Cover Letter Maker ----
+data class CvEntry(
+    val id: String, val heading: String = "", val organization: String = "",
+    val period: String = "", val location: String = "", val bullets: String = ""
+)
+data class CvDocument(
+    val id: String, val title: String = "My CV", val templateId: String = "classic-ats",
+    val fullName: String = "", val jobTitle: String = "", val email: String = "",
+    val phone: String = "", val location: String = "", val links: String = "",
+    val summary: String = "", val skills: String = "",
+    val experience: List<CvEntry> = emptyList(),
+    val education: List<CvEntry> = emptyList(),
+    val projects: List<CvEntry> = emptyList(),
+    val certifications: String = "", val languages: String = "",
+    val createdAt: Long = 0, val updatedAt: Long = 0,
+    // #14 design controls — all defaulted so old JSON/backups decode as before.
+    val sectionOrder: List<String> = listOf("summary", "skills", "experience",
+        "projects", "education", "certifications", "languages"),
+    val fontFamily: String = "Sans", // Sans | Serif | Mono (ATS-safe set)
+    val fontScale: Float = 1f,        // clamped 0.9..1.1 in the editor/PDF
+    val spacing: String = "Normal",   // Compact | Normal | Airy
+    val accent: String = "Black",     // dark, print-safe accent name
+    val showPhoto: Boolean = false, val photoUri: String = "",
+    val showSkillRatings: Boolean = false,
+    val skillRatings: Map<String, Int> = emptyMap() // skill -> 1..5
+)
+data class JobApplication(
+    val id: String, val company: String = "", val role: String = "",
+    val status: String = "Applied", // Wishlist|Applied|Screening|Interview|Offer|Rejected|Accepted
+    val appliedDate: String = "",   // ISO yyyy-MM-dd ("" = not applied yet)
+    val followUpDate: String = "",  // ISO yyyy-MM-dd
+    val location: String = "", val salary: String = "",
+    val link: String = "", val notes: String = "",
+    val createdAt: Long = 0, val updatedAt: Long = 0
+)
+data class CoverLetter(
+    val id: String, val title: String = "Cover Letter",
+    val jobTitle: String = "", val company: String = "",
+    val tone: String = "Professional", val template: String = "Formal",
+    val cvId: String = "", val body: String = "",
+    val createdAt: Long = 0, val updatedAt: Long = 0
+)
+
+// ---- Change #17: business documents + expiry reminders ----
+/** One saved document from the document generators / template library. */
+data class BusinessDoc(
+    val id: String, val type: String, // DocTypeDef id, or "template"
+    val title: String, val number: String = "", val party: String = "",
+    val dateText: String = "", val items: List<InvoiceItem> = emptyList(),
+    val fields: Map<String, String> = emptyMap(), // extra fields by key
+    val body: String = "", val currency: String = "NPR",
+    val taxPercent: Double = 0.0, val discount: Double = 0.0,
+    val shipping: Double = 0.0, val paidAmount: Double = 0.0,
+    val createdAt: Long = 0
+)
+data class ExpiryItem(
+    val id: String, val name: String, val category: String = "Document",
+    val expiryDate: String = "", // ISO yyyy-MM-dd
+    val remindDaysBefore: Int = 7, val note: String = "",
+    val createdAt: Long = 0
+)
+
+// ---- Change #18: marketing/social/job/productivity trackers ----
+/** One A/B test in the A/B Test Tracker (counts entered by the user). */
+data class AbTestItem(
+    val id: String, val name: String, val variantA: String = "A", val variantB: String = "B",
+    val visitorsA: Int = 0, val conversionsA: Int = 0,
+    val visitorsB: Int = 0, val conversionsB: Int = 0,
+    val note: String = "", val createdAt: Long = 0
+)
+/** Repost reminder: an old post worth resharing (distinct from Repurpose). */
+data class RepostReminder(
+    val id: String, val title: String, val platform: String = "Instagram",
+    val originalDate: String = "", val remindDate: String = "", // ISO yyyy-MM-dd
+    val note: String = "", val done: Boolean = false, val createdAt: Long = 0
+)
+data class HabitItem(
+    val id: String, val name: String, val targetPerWeek: Int = 5,
+    val doneDates: List<String> = emptyList(), // ISO yyyy-MM-dd
+    val createdAt: Long = 0
+)
+data class ExpenseItem(
+    val id: String, val title: String, val amount: Double = 0.0,
+    val category: String = "General", val date: String = "", // ISO yyyy-MM-dd
+    val note: String = "", val createdAt: Long = 0
+)
+/** Task extracted/added in Meeting Notes to Tasks. */
+data class TaskItem(
+    val id: String, val title: String, val owner: String = "",
+    val due: String = "", val done: Boolean = false,
+    val source: String = "", val createdAt: Long = 0
 )
 
 data class AppData(
@@ -150,15 +297,36 @@ data class AppData(
     val savedSnippets: List<Snippet> = emptyList(),
     val hashtagSets: List<HashtagSet> = emptyList(),
     val prompts: List<PromptItem> = emptyList(),
-    val pinnedTools: List<String> = emptyList(),
+    // Favourite tools (heart in tool header / long-press in Create / Home
+    // section — one list). Fresh installs + app reset start with the starter
+    // set; an explicitly saved empty list means "no favourites" and is kept.
+    val pinnedTools: List<String> = DEFAULT_PINNED,
     val trends: List<TrendNote> = emptyList(),
     val keywordPlans: List<KeywordPlan> = emptyList(),
     val competitors: List<Competitor> = emptyList(),
     val utmLinks: List<UtmLink> = emptyList(),
     val invoices: List<Invoice> = emptyList(),
+    val invoiceClients: List<InvoiceClient> = emptyList(),
+    val invoiceSavedItems: List<SavedInvoiceItem> = emptyList(),
+    val businessProfile: BusinessProfile = BusinessProfile(),
+    val defaultInvoiceTemplate: String = "classic",
     val usageLog: List<UsageEntry> = emptyList(),
     val aiPrices: Map<String, String> = emptyMap(), // "provider|model" -> "inputPer1M,outputPer1M" USD
     val recipes: List<Recipe> = emptyList(),
+    val landingTemplates: List<LandingTemplate> = emptyList(), // user's own landing templates
+    val cvs: List<CvDocument> = emptyList(),
+    val coverLetters: List<CoverLetter> = emptyList(),
+    val jobApplications: List<JobApplication> = emptyList(), // Job tracker (#14)
+    val shortLinks: List<ShortLink> = emptyList(), // URL Shortener history (#13)
+    val businessDocs: List<BusinessDoc> = emptyList(), // document generators (#17)
+    val expiryItems: List<ExpiryItem> = emptyList(), // expiry reminders (#17)
+    val abTests: List<AbTestItem> = emptyList(), // A/B Test Tracker (#18)
+    val repostReminders: List<RepostReminder> = emptyList(), // Repost Reminder (#18)
+    val habits: List<HabitItem> = emptyList(), // Habit Tracker (#18)
+    val expenses: List<ExpenseItem> = emptyList(), // Expense Tracker (#18)
+    val meetingTasks: List<TaskItem> = emptyList(), // Meeting Notes to Tasks (#18)
+    val pomodoroSessions: Int = 0, // completed focus sessions (#18)
+    val pomodoroMinutes: Int = 0,
     val providerTestedAt: Map<String, String> = emptyMap(), // provider -> epoch millis of last successful Test API
     val providerBaseUrls: Map<String, String> = emptyMap(), // editable base URL (TokenRouter)
     val automation: Map<String, Boolean> = mapOf(
@@ -194,7 +362,9 @@ object Store {
             put("id", it.id); put("text", it.text); put("scope", it.scope); put("enabled", it.enabled) }) } })
         put("drafts", JSONArray().apply { d.drafts.forEach { put(JSONObject().apply {
             put("id", it.id); put("title", it.title); put("body", it.body); put("brandId", it.brandId); put("updated", it.updated); put("templateId", it.templateId)
-            put("websiteId", it.websiteId); put("featuredImagePath", it.featuredImagePath); put("mediaPaths", JSONArray(it.mediaPaths)) }) } })
+            put("websiteId", it.websiteId); put("featuredImagePath", it.featuredImagePath); put("mediaPaths", JSONArray(it.mediaPaths))
+            put("plagiarismSimilarity", it.plagiarismSimilarity); put("plagiarismCheckedAt", it.plagiarismCheckedAt)
+            put("plagiarismAiRisk", it.plagiarismAiRisk); put("plagiarismFlaggedCount", it.plagiarismFlaggedCount) }) } })
         put("templates", JSONArray().apply { d.templates.forEach { put(JSONObject().apply {
             put("id", it.id); put("name", it.name); put("text", it.text) }) } })
         put("selectedTemplateId", d.selectedTemplateId)
@@ -258,7 +428,24 @@ object Store {
                 put("description", item.description); put("qty", item.qty); put("rate", item.rate) }) } })
             put("taxPercent", it.taxPercent); put("discount", it.discount)
             put("currency", it.currency); put("status", it.status); put("note", it.note)
-            put("createdAt", it.createdAt) }) } })
+            put("createdAt", it.createdAt)
+            put("templateId", it.templateId); put("clientId", it.clientId)
+            put("clientContact", it.clientContact); put("clientAddress", it.clientAddress)
+            put("clientTaxId", it.clientTaxId); put("shipping", it.shipping)
+            put("paidAmount", it.paidAmount); put("dueAt", it.dueAt)
+            put("recurringMonthly", it.recurringMonthly) }) } })
+        put("invoiceClients", JSONArray().apply { d.invoiceClients.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("contact", it.contact)
+            put("address", it.address); put("taxId", it.taxId); put("createdAt", it.createdAt) }) } })
+        put("invoiceSavedItems", JSONArray().apply { d.invoiceSavedItems.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("rate", it.rate)
+            put("currency", it.currency); put("unit", it.unit); put("createdAt", it.createdAt) }) } })
+        put("businessProfile", JSONObject().apply {
+            put("name", d.businessProfile.name); put("address", d.businessProfile.address)
+            put("contact", d.businessProfile.contact); put("taxId", d.businessProfile.taxId)
+            put("paymentDetails", d.businessProfile.paymentDetails)
+            put("logoUri", d.businessProfile.logoUri) })
+        put("defaultInvoiceTemplate", d.defaultInvoiceTemplate)
         put("usageLog", JSONArray().apply { d.usageLog.forEach { put(JSONObject().apply {
             put("id", it.id); put("provider", it.provider); put("model", it.model)
             put("inputTokens", it.inputTokens); put("outputTokens", it.outputTokens)
@@ -270,6 +457,78 @@ object Store {
             put("id", it.id); put("name", it.name); put("action", it.action)
             put("topic", it.topic); put("frequency", it.frequency); put("hour", it.hour)
             put("enabled", it.enabled); put("lastRunAt", it.lastRunAt); put("createdAt", it.createdAt) }) } })
+        put("landingTemplates", JSONArray().apply { d.landingTemplates.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("category", it.category)
+            put("goal", it.goal); put("createdAt", it.createdAt)
+            put("sections", JSONArray().apply { it.sections.forEach { sec -> put(JSONObject().apply {
+                put("key", sec.key); put("title", sec.title); put("headline", sec.headline)
+                put("body", sec.body); put("cta", sec.cta) }) } }) }) } })
+        fun cvEntries(list: List<CvEntry>) = JSONArray().apply { list.forEach { put(JSONObject().apply {
+            put("id", it.id); put("heading", it.heading); put("organization", it.organization)
+            put("period", it.period); put("location", it.location); put("bullets", it.bullets) }) } }
+        put("cvs", JSONArray().apply { d.cvs.forEach { put(JSONObject().apply {
+            put("id", it.id); put("title", it.title); put("templateId", it.templateId)
+            put("fullName", it.fullName); put("jobTitle", it.jobTitle); put("email", it.email)
+            put("phone", it.phone); put("location", it.location); put("links", it.links)
+            put("summary", it.summary); put("skills", it.skills)
+            put("experience", cvEntries(it.experience)); put("education", cvEntries(it.education))
+            put("projects", cvEntries(it.projects)); put("certifications", it.certifications)
+            put("languages", it.languages); put("createdAt", it.createdAt); put("updatedAt", it.updatedAt)
+            put("sectionOrder", JSONArray(it.sectionOrder)); put("fontFamily", it.fontFamily)
+            put("fontScale", it.fontScale.toDouble()); put("spacing", it.spacing)
+            put("accent", it.accent); put("showPhoto", it.showPhoto); put("photoUri", it.photoUri)
+            put("showSkillRatings", it.showSkillRatings)
+            put("skillRatings", JSONObject(it.skillRatings)) }) } })
+        put("coverLetters", JSONArray().apply { d.coverLetters.forEach { put(JSONObject().apply {
+            put("id", it.id); put("title", it.title); put("jobTitle", it.jobTitle)
+            put("company", it.company); put("tone", it.tone); put("template", it.template)
+            put("cvId", it.cvId); put("body", it.body)
+            put("createdAt", it.createdAt); put("updatedAt", it.updatedAt) }) } })
+        put("jobApplications", JSONArray().apply { d.jobApplications.forEach { put(JSONObject().apply {
+            put("id", it.id); put("company", it.company); put("role", it.role)
+            put("status", it.status); put("appliedDate", it.appliedDate)
+            put("followUpDate", it.followUpDate); put("location", it.location)
+            put("salary", it.salary); put("link", it.link); put("notes", it.notes)
+            put("createdAt", it.createdAt); put("updatedAt", it.updatedAt) }) } })
+        put("shortLinks", JSONArray().apply { d.shortLinks.forEach { put(JSONObject().apply {
+            put("id", it.id); put("longUrl", it.longUrl); put("shortUrl", it.shortUrl)
+            put("provider", it.provider); put("alias", it.alias); put("createdAt", it.createdAt) }) } })
+        put("businessDocs", JSONArray().apply { d.businessDocs.forEach { put(JSONObject().apply {
+            put("id", it.id); put("type", it.type); put("title", it.title)
+            put("number", it.number); put("party", it.party); put("dateText", it.dateText)
+            put("items", JSONArray().apply { it.items.forEach { item -> put(JSONObject().apply {
+                put("description", item.description); put("qty", item.qty); put("rate", item.rate) }) } })
+            put("fields", JSONObject(it.fields)); put("body", it.body)
+            put("currency", it.currency); put("taxPercent", it.taxPercent)
+            put("discount", it.discount); put("shipping", it.shipping)
+            put("paidAmount", it.paidAmount); put("createdAt", it.createdAt) }) } })
+        put("expiryItems", JSONArray().apply { d.expiryItems.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("category", it.category)
+            put("expiryDate", it.expiryDate); put("remindDaysBefore", it.remindDaysBefore)
+            put("note", it.note); put("createdAt", it.createdAt) }) } })
+        put("abTests", JSONArray().apply { d.abTests.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("variantA", it.variantA)
+            put("variantB", it.variantB); put("visitorsA", it.visitorsA)
+            put("conversionsA", it.conversionsA); put("visitorsB", it.visitorsB)
+            put("conversionsB", it.conversionsB); put("note", it.note)
+            put("createdAt", it.createdAt) }) } })
+        put("repostReminders", JSONArray().apply { d.repostReminders.forEach { put(JSONObject().apply {
+            put("id", it.id); put("title", it.title); put("platform", it.platform)
+            put("originalDate", it.originalDate); put("remindDate", it.remindDate)
+            put("note", it.note); put("done", it.done); put("createdAt", it.createdAt) }) } })
+        put("habits", JSONArray().apply { d.habits.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("targetPerWeek", it.targetPerWeek)
+            put("doneDates", JSONArray(it.doneDates)); put("createdAt", it.createdAt) }) } })
+        put("expenses", JSONArray().apply { d.expenses.forEach { put(JSONObject().apply {
+            put("id", it.id); put("title", it.title); put("amount", it.amount)
+            put("category", it.category); put("date", it.date); put("note", it.note)
+            put("createdAt", it.createdAt) }) } })
+        put("meetingTasks", JSONArray().apply { d.meetingTasks.forEach { put(JSONObject().apply {
+            put("id", it.id); put("title", it.title); put("owner", it.owner)
+            put("due", it.due); put("done", it.done); put("source", it.source)
+            put("createdAt", it.createdAt) }) } })
+        put("pomodoroSessions", d.pomodoroSessions)
+        put("pomodoroMinutes", d.pomodoroMinutes)
         put("automation", JSONObject(d.automation))
     }
 
@@ -277,7 +536,7 @@ object Store {
     fun backupEncode(d: AppData, version: String, exportedAt: Long): String =
         JSONObject().apply {
             put("app", "DigitalRoom"); put("type", "backup")
-            put("version", version); put("exportedAt", exportedAt); put("schema", 4)
+            put("version", version); put("exportedAt", exportedAt); put("schema", 10)
             put("data", encode(d))
         }.toString(2)
 
@@ -317,7 +576,9 @@ object Store {
         val drafts = (0 until arr("drafts").length()).map { val r = arr("drafts").getJSONObject(it)
             Draft(r.getString("id"), r.optString("title"), r.optString("body"), r.optString("brandId"), r.optLong("updated"),
                 r.optString("templateId", "expert"), r.optString("websiteId"),
-                r.optString("featuredImagePath"), strList(r, "mediaPaths")) }
+                r.optString("featuredImagePath"), strList(r, "mediaPaths"),
+                r.optInt("plagiarismSimilarity", -1), r.optLong("plagiarismCheckedAt"),
+                r.optString("plagiarismAiRisk"), r.optInt("plagiarismFlaggedCount")) }
         val templates = (0 until arr("templates").length()).map { val r = arr("templates").getJSONObject(it)
             ArticleTemplate(r.getString("id"), r.optString("name"), r.optString("text")) }
         val wpSites = (0 until arr("wpSites").length()).map { val r = arr("wpSites").getJSONObject(it)
@@ -378,7 +639,9 @@ object Store {
             prompts = (0 until arr("prompts").length()).map { val r = arr("prompts").getJSONObject(it)
                 PromptItem(r.getString("id"), r.optString("title"), r.optString("category"),
                     r.optString("text"), r.optBoolean("favorite"), r.optLong("createdAt")) },
-            pinnedTools = strListOf(o, "pinnedTools"),
+            // Missing field (very old JSON) = starter favourites, as before;
+            // a present-but-empty list = user removed every favourite.
+            pinnedTools = if (o.has("pinnedTools")) strListOf(o, "pinnedTools") else DEFAULT_PINNED,
             trends = (0 until arr("trends").length()).map { val r = arr("trends").getJSONObject(it)
                 TrendNote(r.getString("id"), r.optString("title"), r.optString("platform"),
                     r.optString("link"), r.optString("note"), r.optString("brandId"),
@@ -400,9 +663,25 @@ object Store {
                     (0 until itemsArr.length()).map { i -> val item = itemsArr.getJSONObject(i)
                         InvoiceItem(item.optString("description"), item.optDouble("qty", 1.0),
                             item.optDouble("rate", 0.0)) },
-                    r.optDouble("taxPercent"), r.optDouble("discount"),
+                    r.optDouble("taxPercent", 0.0), r.optDouble("discount", 0.0),
                     r.optString("currency", "NPR"), r.optString("status", "Draft"),
-                    r.optString("note"), r.optLong("createdAt")) },
+                    r.optString("note"), r.optLong("createdAt"),
+                    r.optString("templateId", "classic"), r.optString("clientId"),
+                    r.optString("clientContact"), r.optString("clientAddress"),
+                    r.optString("clientTaxId"), r.optDouble("shipping", 0.0),
+                    r.optDouble("paidAmount", 0.0), r.optLong("dueAt"),
+                    r.optBoolean("recurringMonthly")) },
+            invoiceClients = (0 until arr("invoiceClients").length()).map { val r = arr("invoiceClients").getJSONObject(it)
+                InvoiceClient(r.optString("id"), r.optString("name"), r.optString("contact"),
+                    r.optString("address"), r.optString("taxId"), r.optLong("createdAt")) },
+            invoiceSavedItems = (0 until arr("invoiceSavedItems").length()).map { val r = arr("invoiceSavedItems").getJSONObject(it)
+                SavedInvoiceItem(r.optString("id"), r.optString("name"), r.optDouble("rate", 0.0),
+                    r.optString("currency", "NPR"), r.optString("unit"), r.optLong("createdAt")) },
+            businessProfile = o.optJSONObject("businessProfile")?.let { r ->
+                BusinessProfile(r.optString("name"), r.optString("address"), r.optString("contact"),
+                    r.optString("taxId"), r.optString("paymentDetails"), r.optString("logoUri"))
+            } ?: BusinessProfile(),
+            defaultInvoiceTemplate = o.optString("defaultInvoiceTemplate", "classic"),
             usageLog = (0 until arr("usageLog").length()).map { val r = arr("usageLog").getJSONObject(it)
                 UsageEntry(r.optString("id"), r.optString("provider"), r.optString("model"),
                     r.optLong("inputTokens"), r.optLong("outputTokens"), r.optInt("images"),
@@ -414,6 +693,95 @@ object Store {
                 Recipe(r.optString("id"), r.optString("name"), r.optString("action", "Caption ideas"),
                     r.optString("topic"), r.optString("frequency", "Daily"), r.optInt("hour", 9),
                     r.optBoolean("enabled", true), r.optLong("lastRunAt"), r.optLong("createdAt")) },
+            landingTemplates = (0 until arr("landingTemplates").length()).map { val r = arr("landingTemplates").getJSONObject(it)
+                val secs = r.optJSONArray("sections") ?: JSONArray()
+                LandingTemplate(r.optString("id"), r.optString("name"), r.optString("category"),
+                    r.optString("goal"),
+                    (0 until secs.length()).map { i -> val sec = secs.getJSONObject(i)
+                        LandingSection(sec.optString("key", "custom"), sec.optString("title"),
+                            sec.optString("headline"), sec.optString("body"), sec.optString("cta")) },
+                    r.optLong("createdAt")) },
+            cvs = (0 until arr("cvs").length()).map { val r = arr("cvs").getJSONObject(it)
+                fun entries(name: String): List<CvEntry> {
+                    val a = r.optJSONArray(name) ?: JSONArray()
+                    return (0 until a.length()).map { i -> val e = a.getJSONObject(i)
+                        CvEntry(e.optString("id"), e.optString("heading"), e.optString("organization"),
+                            e.optString("period"), e.optString("location"), e.optString("bullets")) }
+                }
+                CvDocument(r.optString("id"), r.optString("title", "My CV"),
+                    r.optString("templateId", "classic-ats"), r.optString("fullName"),
+                    r.optString("jobTitle"), r.optString("email"), r.optString("phone"),
+                    r.optString("location"), r.optString("links"), r.optString("summary"),
+                    r.optString("skills"), entries("experience"), entries("education"),
+                    entries("projects"), r.optString("certifications"), r.optString("languages"),
+                    r.optLong("createdAt"), r.optLong("updatedAt"),
+                    strListOf(r, "sectionOrder").ifEmpty {
+                        listOf("summary", "skills", "experience", "projects",
+                            "education", "certifications", "languages") },
+                    r.optString("fontFamily", "Sans"),
+                    r.optDouble("fontScale", 1.0).toFloat().coerceIn(0.9f, 1.1f),
+                    r.optString("spacing", "Normal"), r.optString("accent", "Black"),
+                    r.optBoolean("showPhoto"), r.optString("photoUri"),
+                    r.optBoolean("showSkillRatings"),
+                    r.optJSONObject("skillRatings")?.let { m ->
+                        m.keys().asSequence().associateWith { m.optInt(it).coerceIn(1, 5) }
+                    } ?: emptyMap()) },
+            coverLetters = (0 until arr("coverLetters").length()).map { val r = arr("coverLetters").getJSONObject(it)
+                CoverLetter(r.optString("id"), r.optString("title", "Cover Letter"),
+                    r.optString("jobTitle"), r.optString("company"),
+                    r.optString("tone", "Professional"), r.optString("template", "Formal"),
+                    r.optString("cvId"), r.optString("body"),
+                    r.optLong("createdAt"), r.optLong("updatedAt")) },
+            jobApplications = (0 until arr("jobApplications").length()).map { val r = arr("jobApplications").getJSONObject(it)
+                JobApplication(r.optString("id"), r.optString("company"), r.optString("role"),
+                    r.optString("status", "Applied"), r.optString("appliedDate"),
+                    r.optString("followUpDate"), r.optString("location"), r.optString("salary"),
+                    r.optString("link"), r.optString("notes"),
+                    r.optLong("createdAt"), r.optLong("updatedAt")) },
+            shortLinks = (0 until arr("shortLinks").length()).map { val r = arr("shortLinks").getJSONObject(it)
+                ShortLink(r.optString("id"), r.optString("longUrl"), r.optString("shortUrl"),
+                    r.optString("provider"), r.optString("alias"), r.optLong("createdAt")) },
+            businessDocs = (0 until arr("businessDocs").length()).map { val r = arr("businessDocs").getJSONObject(it)
+                val itemsArr = r.optJSONArray("items") ?: JSONArray()
+                BusinessDoc(r.optString("id"), r.optString("type"), r.optString("title"),
+                    r.optString("number"), r.optString("party"), r.optString("dateText"),
+                    (0 until itemsArr.length()).map { i -> val item = itemsArr.getJSONObject(i)
+                        InvoiceItem(item.optString("description"), item.optDouble("qty", 1.0),
+                            item.optDouble("rate", 0.0)) },
+                    strMapOf(r, "fields"), r.optString("body"),
+                    r.optString("currency", "NPR"), r.optDouble("taxPercent", 0.0),
+                    r.optDouble("discount", 0.0), r.optDouble("shipping", 0.0),
+                    r.optDouble("paidAmount", 0.0), r.optLong("createdAt")) },
+            expiryItems = (0 until arr("expiryItems").length()).map { val r = arr("expiryItems").getJSONObject(it)
+                ExpiryItem(r.optString("id"), r.optString("name"),
+                    r.optString("category", "Document"), r.optString("expiryDate"),
+                    r.optInt("remindDaysBefore", 7), r.optString("note"),
+                    r.optLong("createdAt")) },
+            abTests = (0 until arr("abTests").length()).map { val r = arr("abTests").getJSONObject(it)
+                AbTestItem(r.optString("id"), r.optString("name"),
+                    r.optString("variantA", "A"), r.optString("variantB", "B"),
+                    r.optInt("visitorsA"), r.optInt("conversionsA"),
+                    r.optInt("visitorsB"), r.optInt("conversionsB"),
+                    r.optString("note"), r.optLong("createdAt")) },
+            repostReminders = (0 until arr("repostReminders").length()).map { val r = arr("repostReminders").getJSONObject(it)
+                RepostReminder(r.optString("id"), r.optString("title"),
+                    r.optString("platform", "Instagram"), r.optString("originalDate"),
+                    r.optString("remindDate"), r.optString("note"),
+                    r.optBoolean("done"), r.optLong("createdAt")) },
+            habits = (0 until arr("habits").length()).map { val r = arr("habits").getJSONObject(it)
+                HabitItem(r.optString("id"), r.optString("name"),
+                    r.optInt("targetPerWeek", 5), strListOf(r, "doneDates"),
+                    r.optLong("createdAt")) },
+            expenses = (0 until arr("expenses").length()).map { val r = arr("expenses").getJSONObject(it)
+                ExpenseItem(r.optString("id"), r.optString("title"), r.optDouble("amount", 0.0),
+                    r.optString("category", "General"), r.optString("date"),
+                    r.optString("note"), r.optLong("createdAt")) },
+            meetingTasks = (0 until arr("meetingTasks").length()).map { val r = arr("meetingTasks").getJSONObject(it)
+                TaskItem(r.optString("id"), r.optString("title"), r.optString("owner"),
+                    r.optString("due"), r.optBoolean("done"), r.optString("source"),
+                    r.optLong("createdAt")) },
+            pomodoroSessions = o.optInt("pomodoroSessions"),
+            pomodoroMinutes = o.optInt("pomodoroMinutes"),
             automation = boolMap("automation")
         )
     }

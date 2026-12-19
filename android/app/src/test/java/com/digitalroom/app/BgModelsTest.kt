@@ -16,7 +16,8 @@ class BgModelsTest {
         assertEquals(512, bgModelById("modnet")!!.inputSize)
         assertEquals(1024, bgModelById("ormbg")!!.inputSize)
         assertEquals(1024, bgModelById("ben2")!!.inputSize)
-        assertNull(bgModelById(BG_QUICK))
+        assertNull(bgModelById("quick")) // Quick built-in option removed
+        assertEquals("modnet", BG_DEFAULT_MODEL_ID)
     }
 
     @Test fun normalizeMaskSigmoidAndRange() {

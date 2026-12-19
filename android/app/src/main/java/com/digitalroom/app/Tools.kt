@@ -199,52 +199,102 @@ data class ToolDef(
     val sub: Sub? = null, val tab: Tab? = null
 )
 
-val TOOL_CATEGORIES = listOf("Social", "Content", "Marketing", "AI Studio", "Manage")
+// Categories are by platform first, then purpose (Change #10). A tool that
+// spans several platforms lives in "Social Media"; platform categories
+// (Instagram/Facebook/TikTok/Job) stay in the order list and appear in the
+// catalogue as soon as a platform-specific tool exists — empty categories
+// are hidden. Tool ids never change, so favourites/pins survive regrouping.
+val TOOL_CATEGORIES = listOf(
+    "Social Media", "Instagram", "Facebook", "WhatsApp", "YouTube", "TikTok",
+    "WordPress", "Content", "Marketing", "Business", "AI Studio", "Job",
+    "Calculators", "Converters", "Developer Tools", "Text Tools", "SEO Tools",
+    "PDF Tools", "Nepal", "Productivity", "Manage")
 
 val ToolRegistry: List<ToolDef> = listOf(
-    // Social
-    ToolDef("caption", "Caption Gen", Icons.Filled.ChatBubble, "Social", "caption post instagram", Sub.CaptionGen),
-    ToolDef("hooks", "Hooks", Icons.Filled.Bolt, "Social", "hook viral first line reel tiktok", Sub.Hooks),
-    ToolDef("hashtag", "Hashtags", Icons.Filled.Tag, "Social", "hashtag generator bank tags", Sub.Hashtag),
-    ToolDef("composer", "Social Post", Icons.Filled.Share, "Social", "composer schedule post accounts", Sub.Composer(null)),
-    ToolDef("calendar", "Calendar", Icons.Filled.DateRange, "Social", "calendar schedule queue", tab = Tab.Calendar),
-    ToolDef("approvals", "Approvals", Icons.Filled.CheckCircle, "Social", "approval review", Sub.Approvals),
-    ToolDef("replies", "Replies", Icons.Filled.Reply, "Social", "comment reply assistant", Sub.Replies),
-    ToolDef("dm", "DM Scripts", Icons.Filled.MarkChatRead, "Social", "dm message sales script", Sub.DmScripts),
-    ToolDef("bulk", "Bulk Schedule", Icons.Filled.PlaylistAdd, "Social", "bulk schedule csv import queue many posts", Sub.BulkSchedule),
-    ToolDef("trends", "Trends", Icons.Filled.Whatshot, "Social", "trend tracker viral sound format", Sub.Trends),
-    // Content
-    ToolDef("blog", "Blog Writer", Icons.Filled.Article, "Content", "blog article wordpress seo", Sub.BlogNew),
-    ToolDef("repurpose", "Repurpose", Icons.Filled.Recycling, "Content", "repurpose carousel thread reel convert", Sub.Repurpose),
-    ToolDef("video", "Video Script", Icons.Filled.Movie, "Content", "video reel tiktok youtube script", Sub.VideoScript),
+    // Social Media (cross-platform)
+    ToolDef("caption", "Caption Gen", Icons.Filled.ChatBubble, "Social Media", "caption post instagram facebook tiktok", Sub.CaptionGen),
+    ToolDef("hooks", "Hooks", Icons.Filled.Bolt, "Social Media", "hook viral first line reel tiktok shorts youtube", Sub.Hooks),
+    ToolDef("hashtag", "Hashtags", Icons.Filled.Tag, "Social Media", "hashtag generator bank tags instagram tiktok", Sub.Hashtag),
+    ToolDef("composer", "Social Post", Icons.Filled.Share, "Social Media", "composer schedule post accounts", Sub.Composer(null)),
+    ToolDef("calendar", "Calendar", Icons.Filled.DateRange, "Social Media", "calendar schedule queue", tab = Tab.Calendar),
+    ToolDef("approvals", "Approvals", Icons.Filled.CheckCircle, "Social Media", "approval review", Sub.Approvals),
+    ToolDef("replies", "Replies", Icons.Filled.Reply, "Social Media", "comment reply assistant instagram facebook tiktok youtube", Sub.Replies),
+    ToolDef("dm", "DM Scripts", Icons.Filled.MarkChatRead, "Social Media", "dm message sales script instagram facebook whatsapp", Sub.DmScripts),
+    ToolDef("bulk", "Bulk Schedule", Icons.Filled.PlaylistAdd, "Social Media", "bulk schedule csv import queue many posts", Sub.BulkSchedule),
+    ToolDef("trends", "Trends", Icons.Filled.Whatshot, "Social Media", "trend tracker viral sound format", Sub.Trends),
+    // WordPress + Content
+    ToolDef("blog", "Blog Writer", Icons.Filled.Article, "WordPress", "blog article wordpress seo website", Sub.BlogNew),
+    ToolDef("repurpose", "Repurpose", Icons.Filled.Recycling, "Social Media", "repurpose carousel thread reel convert", Sub.Repurpose),
+    ToolDef("video", "Video Script", Icons.Filled.Movie, "Social Media", "video reel tiktok youtube shorts script", Sub.VideoScript),
     ToolDef("email", "Email", Icons.Filled.Email, "Content", "email campaign subject newsletter", Sub.EmailWriter),
-    ToolDef("whatsapp", "WhatsApp", Icons.Filled.Forum, "Content", "whatsapp broadcast message", Sub.WhatsAppWriter),
-    ToolDef("drafts", "Drafts", Icons.Filled.Edit, "Content", "draft editor write", Sub.Editor(null)),
-    ToolDef("templates", "Templates", Icons.Filled.Description, "Content", "template article", Sub.Templates),
-    ToolDef("campaign", "Campaign", Icons.Filled.Campaign, "Content", "campaign idea", Sub.Campaign),
-    ToolDef("landing", "Landing Page", Icons.Filled.Web, "Content", "landing page copy hero sales page", Sub.LandingPage),
-    // Marketing
-    ToolDef("adcopy", "Ad Copy", Icons.Filled.AdsClick, "Marketing", "ads facebook google headline", Sub.AdCopy),
+    ToolDef("plagiarism", "Plagiarism Check", Icons.Filled.FactCheck, "Content", "plagiarism checker originality duplicate similarity copy check article", Sub.PlagiarismChecker),
+    ToolDef("shortener", "URL Shortener", Icons.Filled.Link, "Marketing", "url shortener short link tinyurl is.gd v.gd qr", Sub.UrlShortener),
+    ToolDef("whatsapp", "WhatsApp", Icons.Filled.Forum, "WhatsApp", "whatsapp broadcast message chat", Sub.WhatsAppWriter),
+    ToolDef("drafts", "Drafts", Icons.Filled.Edit, "WordPress", "draft editor write", Sub.Editor(null)),
+    ToolDef("templates", "Templates", Icons.Filled.Description, "WordPress", "template article", Sub.Templates),
+    ToolDef("campaign", "Campaign", Icons.Filled.Campaign, "Marketing", "campaign idea", Sub.Campaign),
+    ToolDef("landing", "Landing Page", Icons.Filled.Web, "Marketing", "landing page templates copy hero sales page html wordpress", Sub.LandingPage),
+    // Marketing + Business
+    ToolDef("adcopy", "Ad Copy", Icons.Filled.AdsClick, "Marketing", "ads facebook instagram google headline meta", Sub.AdCopy),
     ToolDef("seo", "SEO", Icons.Filled.TrendingUp, "Marketing", "seo meta faq schema internal links search console", Sub.Seo),
     ToolDef("analytics", "Analytics", Icons.Filled.BarChart, "Marketing", "analytics stats", Sub.Analytics),
     ToolDef("keywords", "Keywords", Icons.Filled.Key, "Marketing", "keyword planner clusters intent seo", Sub.Keywords),
     ToolDef("utm", "UTM + QR", Icons.Filled.QrCode2, "Marketing", "utm link builder qr code campaign tracking", Sub.UtmLinks),
     ToolDef("competitors", "Competitors", Icons.Filled.Groups, "Marketing", "competitor tracker gap analysis", Sub.Competitors),
-    ToolDef("reports", "Reports", Icons.Filled.Assessment, "Marketing", "client report pdf summary", Sub.Reports),
-    ToolDef("invoices", "Invoices", Icons.Filled.ReceiptLong, "Marketing", "invoice quotation bill client payment", Sub.Invoices),
-    // AI Studio
+    ToolDef("reports", "Reports", Icons.Filled.Assessment, "Business", "client report pdf summary", Sub.Reports),
+    ToolDef("invoices", "Invoices", Icons.Filled.ReceiptLong, "Business", "invoice quotation bill client payment", Sub.Invoices),
+    // AI Studio + YouTube
     ToolDef("image", "AI Image", Icons.Filled.Image, "AI Studio", "image generate poster studio batch", Sub.ImageStudio()),
-    ToolDef("thumbnail", "Thumbnail", Icons.Filled.SmartDisplay, "AI Studio", "youtube thumbnail title 16:9", Sub.ImageStudio("Thumbnail")),
+    ToolDef("thumbnail", "Thumbnail", Icons.Filled.SmartDisplay, "YouTube", "youtube thumbnail title 16:9 video", Sub.ImageStudio("Thumbnail")),
     ToolDef("product", "Product Photo", Icons.Filled.PhotoCamera, "AI Studio", "product photo enhancer poster background", Sub.ImageStudio("Product")),
     ToolDef("arena", "Model Arena", Icons.Filled.Compare, "AI Studio", "model arena compare gemini openai groq", Sub.Arena),
     ToolDef("voice", "Voice", Icons.Filled.Mic, "Content", "voice note speech transcript caption blog", Sub.Voice),
     ToolDef("fashion", "Fashion", Icons.Filled.Checkroom, "AI Studio", "fashion try on garment", Sub.Fashion),
     ToolDef("prompts", "Prompts", Icons.Filled.Psychology, "AI Studio", "prompt library ai", Sub.PromptLibrary),
     ToolDef("bgremover", "BG Remover", Icons.Filled.ContentCut, "AI Studio", "background remover transparent cutout photo erase bg", Sub.BgRemover),
+    // PDF Tools (on-device, PdfBox-Android)
+    ToolDef("pdf-editor", "PDF Editor", Icons.Filled.PictureAsPdf, "PDF Tools", "pdf editor edit pages tools", Sub.PdfTool("editor")),
+    ToolDef("pdf-merge", "Merge PDF", Icons.Filled.CallMerge, "PDF Tools", "pdf merge combine join", Sub.PdfTool("merge")),
+    ToolDef("pdf-split", "Split PDF", Icons.Filled.CallSplit, "PDF Tools", "pdf split pages separate", Sub.PdfTool("split")),
+    ToolDef("pdf-extract", "Extract Pages", Icons.Filled.ContentCut, "PDF Tools", "pdf extract pages select", Sub.PdfTool("extract")),
+    ToolDef("pdf-delete", "Delete Pages", Icons.Filled.DeleteSweep, "PDF Tools", "pdf delete remove pages", Sub.PdfTool("delete")),
+    ToolDef("pdf-rotate", "Rotate PDF", Icons.Filled.RotateRight, "PDF Tools", "pdf rotate pages orientation", Sub.PdfTool("rotate")),
+    ToolDef("pdf-reorder", "Reorder Pages", Icons.Filled.SwapVert, "PDF Tools", "pdf reorder arrange pages order", Sub.PdfTool("reorder")),
+    ToolDef("pdf-images", "Images to PDF", Icons.Filled.Image, "PDF Tools", "images photos jpg png to pdf convert", Sub.PdfTool("images2pdf")),
+    ToolDef("pdf-to-images", "PDF to Images", Icons.Filled.PhotoLibrary, "PDF Tools", "pdf to images jpg png convert pages", Sub.PdfTool("pdf2images")),
+    ToolDef("pdf-compress", "Compress PDF", Icons.Filled.Compress, "PDF Tools", "pdf compress reduce size smaller", Sub.PdfTool("compress")),
+    ToolDef("pdf-numbers", "Page Numbers", Icons.Filled.FormatListNumbered, "PDF Tools", "pdf page numbers numbering footer", Sub.PdfTool("numbers")),
+    ToolDef("pdf-watermark", "Watermark", Icons.Filled.BrandingWatermark, "PDF Tools", "pdf watermark text stamp", Sub.PdfTool("watermark")),
+    ToolDef("pdf-info", "PDF Viewer", Icons.Filled.PictureAsPdf, "PDF Tools", "pdf viewer info preview pages metadata", Sub.PdfTool("info")),
+    ToolDef("pdf-protect", "Protect PDF", Icons.Filled.Lock, "PDF Tools", "pdf protect password encrypt lock", Sub.PdfTool("protect")),
+    ToolDef("pdf-unlock", "Unlock PDF", Icons.Filled.LockOpen, "PDF Tools", "pdf unlock remove password decrypt", Sub.PdfTool("unlock")),
+    ToolDef("pdf-esign", "eSign PDF", Icons.Filled.Draw, "PDF Tools", "esign sign pdf signature draw type", Sub.PdfTool("esign")),
+    ToolDef("pdf-pdf2word", "PDF to Word", Icons.Filled.Description, "PDF Tools", "pdf to word docx convert text extract", Sub.PdfTool("pdf2word")),
+    ToolDef("pdf-word2pdf", "Word to PDF", Icons.Filled.PictureAsPdf, "PDF Tools", "word docx txt to pdf convert", Sub.PdfTool("word2pdf")),
+    ToolDef("pdf-mergefiles", "Merge Files to PDF", Icons.Filled.CallMerge, "PDF Tools", "merge files images txt docx pdf combine", Sub.PdfTool("mergefiles")),
+    // Document generators / Nepal / template library (change #17)
+    *DocSuiteTools.toTypedArray(),
+    // Job
+    ToolDef("cv", "CV Maker", Icons.Filled.Description, "Job", "cv resume maker ats templates job application biodata", Sub.CvMaker),
+    ToolDef("cover", "Cover Letter", Icons.Filled.Email, "Job", "cover letter maker job application apply", Sub.CoverLetter),
+    ToolDef("interview", "Interview Prep", Icons.Filled.Forum, "Job", "interview prep questions answers practice hr round", Sub.InterviewPrep),
+    ToolDef("job-tracker", "Job Tracker", Icons.Filled.PlaylistAdd, "Job", "job application tracker applied status follow up pipeline", Sub.JobTracker),
+    ToolDef("linkedin", "LinkedIn Profile", Icons.Filled.Business, "Job", "linkedin headline summary about profile generator", Sub.LinkedIn),
+    ToolDef("resignation", "Resignation", Icons.Filled.Email, "Job", "resignation letter maker quit job notice template", Sub.Resignation),
+    ToolDef("salary", "Salary & Offers", Icons.Filled.Payments, "Job", "salary negotiation offer comparison counter offer raise script", Sub.Salary),
+    ToolDef("notice-period", "Notice Period", Icons.Filled.CalendarMonth, "Job", "notice period calculator last working day buyout resignation date", Sub.NoticePeriod),
+    ToolDef("experience", "Experience Calc", Icons.Filled.Schedule, "Job", "experience calculator total years months work history gap", Sub.Experience),
+    // Calculators / Converters / Developer / Text / SEO extra (Change #11,
+    // generated from Calculators.kt definitions — one entry per tool)
+    *AllCalcTools.map { c ->
+        ToolDef(c.id, c.title, c.icon, c.category, c.keywords, Sub.CalcTool(c.id))
+    }.toTypedArray(),
+    // Change #18: Marketing/Social/Job/Productivity tools
+    *Change18Tools.toTypedArray(),
     // Manage
     ToolDef("brands", "Brands", Icons.Filled.Business, "Manage", "brand voice audience", Sub.Brands),
     ToolDef("rules", "Writing Rules", Icons.Filled.Rule, "Manage", "rules writing expert blog", Sub.Rules),
-    ToolDef("websites", "Websites", Icons.Filled.Language, "Manage", "wordpress website", Sub.Websites),
+    ToolDef("websites", "Websites", Icons.Filled.Language, "WordPress", "wordpress website", Sub.Websites),
     ToolDef("assets", "Assets", Icons.Filled.PhotoLibrary, "Manage", "assets media images", tab = Tab.Assets),
     ToolDef("automation", "Automation", Icons.Filled.AutoMode, "Manage", "automation workflow", Sub.Automation),
     ToolDef("workspace", "Workspace", Icons.Filled.Person, "Manage", "settings api key backup update", tab = Tab.Workspace)
@@ -253,6 +303,32 @@ val ToolRegistry: List<ToolDef> = listOf(
 val DEFAULT_PINNED = listOf("caption", "hooks", "hashtag", "blog", "repurpose", "composer", "adcopy", "prompts")
 
 fun toolById(id: String): ToolDef? = ToolRegistry.firstOrNull { it.id == id }
+
+// ---------- Favourite tools (ONE source of truth: AppData.pinnedTools) ----------
+// The heart at the top of every tool screen, long-press pinning in the
+// Create catalogue and the Home "Favourite tools" section all read/write
+// this same list — there is no second favourites system.
+const val MAX_FAVOURITE_TOOLS = 8
+
+enum class FavouriteToggle { Added, Removed, Full }
+
+/**
+ * Toggle [id] in the favourites list. Returns the new list + what happened,
+ * so callers can toast honestly — when the list is already at
+ * [MAX_FAVOURITE_TOOLS], nothing is added (never silently dropped).
+ */
+fun toggleFavouriteTool(pinned: List<String>, id: String): Pair<List<String>, FavouriteToggle> {
+    val cur = pinned.distinct()
+    return when {
+        id in cur -> (cur - id) to FavouriteToggle.Removed
+        cur.size >= MAX_FAVOURITE_TOOLS -> cur to FavouriteToggle.Full
+        else -> (cur + id) to FavouriteToggle.Added
+    }
+}
+
+/** Favourited tools in the user's order; unknown ids dropped, capped at max. */
+fun favouriteTools(pinned: List<String>): List<ToolDef> =
+    pinned.distinct().mapNotNull { toolById(it) }.take(MAX_FAVOURITE_TOOLS)
 
 // ---------- Shared scaffold ----------
 /** Runs generateText with the default provider; returns text or throws message via callback. */
@@ -398,7 +474,7 @@ fun ListToolScreen(
     var busy by remember { mutableStateOf(false) }
     val run = rememberAiRunner(d, toast)
     Screen(title, onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("tool-list-$title")) {
             item {
                 Text(intro, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
@@ -541,7 +617,7 @@ fun SectionToolScreen(
     var busy by remember { mutableStateOf(false) }
     val run = rememberAiRunner(d, toast)
     Screen(title, onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("tool-section-$title")) {
             item {
                 Text(intro, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
@@ -673,7 +749,7 @@ fun PromptLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     }.sortedWith(compareByDescending<PromptItem> { it.favorite }.thenByDescending { it.createdAt })
 
     Screen("Prompt Library", onBack = back) {
-        LazyColumn {
+        LazyColumn(state = rememberRestoredLazyListState("prompt-library")) {
             item {
                 Text("Your best AI prompts in one place. Copy, or tap Run to use one with your model right here.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)

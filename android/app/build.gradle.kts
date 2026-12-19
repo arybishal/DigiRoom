@@ -24,8 +24,8 @@ android {
         applicationId = "com.digitalroom.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.8.1"
+        versionCode = 11
+        versionName = "0.9.0"
         // ONNX Runtime ships large native libs; phones only need ARM ABIs
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -64,13 +64,16 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.zxing:core:3.5.3") // QR generation for UTM links (v0.6)
-    // Background Remover (v0.7): on-device subject segmentation, model via Play services
+    // Product Photo Enhancer: ML Kit subject segmentation cutout, model via Play services
+    // (Background Remover itself uses only the downloadable ONNX models below)
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // Automation Recipes (v0.8): local scheduled generation
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     // BG Remover downloadable models (v0.8.1): MODNet / ORMBG / BEN2 ONNX inference
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // PDF Tools: on-device PDF merge/split/edit/protect (Apache-2.0 PdfBox port)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

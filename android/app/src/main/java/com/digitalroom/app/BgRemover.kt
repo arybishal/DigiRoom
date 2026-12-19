@@ -74,6 +74,10 @@ fun compositeOnBackground(fg: Bitmap, bgArgb: Int?): Bitmap {
     return out
 }
 
+/**
+ * ML Kit subject segmentation — used ONLY by Product Photo Enhancer (AiPower).
+ * Background Remover itself offers only the 3 downloadable ONNX models.
+ */
 internal suspend fun segmentSubject(bitmap: Bitmap): Bitmap =
     suspendCancellableCoroutine { cont ->
         val options = SubjectSegmenterOptions.Builder()
@@ -166,32 +170,30 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var foreground by remember { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var showBefore by remember { mutableStateOf(false) }
-    // null = transparent; otherwise ARGB background
-    var bgColor by remember { mutableStateOf<Int?>(null) }
-    var bgName by remember { mutableStateOf("Transparent") }
+    // Final editor composite (background + shadow + export size) for save/share.
+    var editorBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selectedModel by remember { mutableStateOf(loadBgModelChoice(context)) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var cacheRefresh by remember { mutableStateOf(0) }
 
     fun process(uri: Uri) {
-        busy = true; error = null; foreground = null; showBefore = false
+        busy = true; error = null; foreground = null; editorBitmap = null
         scope.launch {
             try {
                 val bmp = withContext(Dispatchers.IO) { decodeScaled(context, uri) }
                     ?: throw IllegalStateException("Could not read that photo.")
                 original = bmp
-                val model = bgModelById(selectedModel)
-                foreground = if (model == null) segmentSubject(bmp)
-                    else withContext(Dispatchers.Default) { runBgModel(context, model, bmp) }
+                val model = bgModelById(selectedModel) ?: bgModelById(BG_DEFAULT_MODEL_ID)!!
+                if (!bgModelDownloaded(context, model))
+                    throw IllegalStateException(
+                        "${model.name} is not downloaded yet. Download a model from " +
+                        "the list above first, then tap Retry.")
+                foreground = withContext(Dispatchers.Default) { runBgModel(context, model, bmp) }
             } catch (e: Exception) {
                 error = (e.message ?: "Background removal failed.") +
-                    if (selectedModel == BG_QUICK)
-                        "\nFirst use downloads a small on-device model via Google Play " +
-                        "services — connect to the internet once, then it works offline."
-                    else "\nTry the Quick model, or delete and re-download this model " +
-                        "from Manage Cache if the file may be damaged."
+                    "\nTry another downloaded model, or delete and re-download this " +
+                    "model from Manage Cache if the file may be damaged."
             }
             busy = false
         }
@@ -209,6 +211,8 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 selectedModel = model.id
                 saveBgModelChoice(context, model.id)
                 toast("${model.name} downloaded — selected")
+                // Photo picked before any model was downloaded: run it now.
+                if (foreground == null) sourceUri?.let { process(it) }
             } catch (e: Exception) {
                 error = e.message ?: "Model download failed."
             }
@@ -219,7 +223,7 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) { sourceUri = uri; process(uri) }
     }
-    fun resultBitmap(): Bitmap? = foreground?.let { compositeOnBackground(it, bgColor) }
+    fun resultBitmap(): Bitmap? = editorBitmap ?: foreground
     fun writeResultFile(dir: File): File? {
         val bmp = resultBitmap() ?: return null
         dir.mkdirs()
@@ -248,7 +252,12 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 onDelete = { model ->
                     bgModelFile(context, model).delete()
                     if (selectedModel == model.id) {
-                        selectedModel = BG_QUICK; saveBgModelChoice(context, BG_QUICK)
+                        // Fall back to another downloaded model, else the default
+                        // (none-downloaded state prompts the user to download).
+                        val fallback = BG_MODELS.firstOrNull {
+                            it.id != model.id && bgModelDownloaded(context, it)
+                        }?.id ?: BG_DEFAULT_MODEL_ID
+                        selectedModel = fallback; saveBgModelChoice(context, fallback)
                     }
                     cacheRefresh++
                     toast("${model.name} deleted")
@@ -279,66 +288,13 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
             }
             val fg = foreground
             if (fg != null && !busy) {
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("After", !showBefore) { showBefore = false }
-                    Chip("Before", showBefore) { showBefore = true }
-                }
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth().aspectRatio(
-                    fg.width.toFloat() / fg.height.toFloat().coerceAtLeast(1f))
-                    .clip(RoundedCornerShape(24.dp))) {
-                    if (showBefore) {
-                        original?.let {
-                            Image(it.asImageBitmap(), "Original photo",
-                                Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                    } else {
-                        if (bgColor == null) {
-                            // Checkerboard = transparency
-                            ComposeCanvas(Modifier.fillMaxSize()) {
-                                val cell = 28f
-                                var y = 0f; var row = 0
-                                while (y < size.height) {
-                                    var x = 0f; var col = 0
-                                    while (x < size.width) {
-                                        drawRect(
-                                            if ((row + col) % 2 == 0) Color(0xFFCCCCCC)
-                                            else Color.White,
-                                            Offset(x, y), Size(cell, cell))
-                                        x += cell; col++
-                                    }
-                                    y += cell; row++
-                                }
-                            }
-                        } else {
-                            Box(Modifier.fillMaxSize().background(Color(bgColor!!)))
-                        }
-                        Image(fg.asImageBitmap(), "Background removed",
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    }
-                }
-                SectionLabel("Background")
-                Row(Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Chip("Transparent", bgName == "Transparent") {
-                        bgColor = null; bgName = "Transparent" }
-                    listOf(
-                        "White" to 0xFFFFFFFF.toInt(), "Black" to 0xFF0A0A0A.toInt(),
-                        "Grey" to 0xFFF3F4F6.toInt(), "Sky" to 0xFF87CEEB.toInt(),
-                        "Pink" to 0xFFFFC0CB.toInt(), "Red" to 0xFFE60023.toInt(),
-                        "Blue" to 0xFF1877F2.toInt(), "Grey" to 0xFF888888.toInt()
-                    ).forEach { (name, argb) ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(44.dp).clip(CircleShape)
-                                .background(Color(argb))
-                                .clickable { bgColor = argb; bgName = name })
-                            Text(name, fontSize = 11.sp,
-                                fontWeight = if (bgName == name) FontWeight.Bold else FontWeight.Normal,
-                                color = Ink)
-                        }
-                    }
-                }
+                BgEditorSection(
+                    d = d,
+                    foreground = fg,
+                    original = original,
+                    onComposite = { editorBitmap = it },
+                    toast = toast,
+                )
                 Spacer(Modifier.height(16.dp))
                 PillButton("Save PNG to gallery", Modifier.fillMaxWidth()) {
                     val bmp = resultBitmap() ?: return@PillButton

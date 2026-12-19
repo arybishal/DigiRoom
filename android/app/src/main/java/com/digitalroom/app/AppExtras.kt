@@ -9,19 +9,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.painterResource
@@ -50,21 +43,21 @@ object AppLog {
     fun text(): String = synchronized(entries) { entries.joinToString("\n") }
 }
 
-private data class OnboardSlide(val icon: ImageVector, val title: String, val body: String)
+private data class OnboardSlide(val art: ArtKind, val title: String, val body: String)
 
 @Composable
 fun OnboardingScreen(onDone: () -> Unit) {
     val slides = listOf(
-        OnboardSlide(Icons.Filled.AutoAwesome, "Create with AI tools",
+        OnboardSlide(ArtKind.Create, "Create with AI tools",
             "Captions, hooks, ad copy, blog drafts, images and background removal — " +
                 "30+ tools powered by your own AI keys."),
-        OnboardSlide(Icons.Filled.CalendarMonth, "Plan & schedule social",
+        OnboardSlide(ArtKind.Schedule, "Plan & schedule social",
             "Connect Instagram, Facebook, TikTok, YouTube and more in Settings, " +
                 "then compose once with per-platform options and schedule it."),
-        OnboardSlide(Icons.Filled.Language, "WordPress + marketing",
+        OnboardSlide(ArtKind.Publish, "WordPress + marketing",
             "Publish SEO articles to your WordPress sites, track keywords and " +
                 "competitors, build UTM links, reports and invoices."),
-        OnboardSlide(Icons.Filled.Lock, "Your keys, your data",
+        OnboardSlide(ArtKind.Private, "Your keys, your data",
             "Everything stays on this phone. Export a private backup anytime " +
                 "from Workspace so you never lose your setup.")
     )
@@ -86,12 +79,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
-                Box(Modifier.size(120.dp).clip(RoundedCornerShape(36.dp))
-                    .background(Soft),
-                    Alignment.Center) {
-                    androidx.compose.material3.Icon(s.icon, null, tint = Ink,
-                        modifier = Modifier.size(54.dp))
-                }
+                PosterArt(s.art, Modifier.fillMaxWidth().height(240.dp))
                 Spacer(Modifier.height(32.dp))
                 Text(s.title, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                     color = Ink, letterSpacing = (-0.5).sp)
@@ -140,7 +128,7 @@ fun LogsScreen(back: () -> Unit, toast: (String) -> Unit) {
             .background(Soft).padding(14.dp)) {
             if (AppLog.entries.isEmpty())
                 Text("No log entries yet.", color = Muted, fontSize = 13.sp)
-            else LazyColumn(Modifier.fillMaxSize()) {
+            else LazyColumn(state = rememberRestoredLazyListState("logs"), modifier = Modifier.fillMaxSize()) {
                 items(AppLog.entries.size) { i ->
                     Text(AppLog.entries[i], color = Ink, fontSize = 12.sp,
                         lineHeight = 17.sp, fontFamily = FontFamily.Monospace)
