@@ -89,9 +89,12 @@ and approval before anything goes live.
   [docs-v2/SOCIAL_MEDIA_INTEGRATIONS.md](docs-v2/SOCIAL_MEDIA_INTEGRATIONS.md).
   Publishing modes: Manual / Approval / Automatic.
 - **Back button** — one step back through screens, tab → Home, Home → exit.
-- **Background Remover (v0.7)** — Tools → AI Studio: pick a photo, on-device
-  ML Kit subject segmentation removes the background (small model downloads
-  via Google Play services on first use, then offline; no API key). Preview
+- **Background Remover (v0.7, models v0.8.1)** — Tools → AI Studio: pick a
+  photo and a model — Quick built-in ML Kit, or download MODNet (~6.3 MB,
+  portraits, Apache-2.0), ORMBG (~42.3 MB, products, Apache-2.0) or BEN2
+  (~208.9 MB, fine detail, MIT) ONNX models from Hugging Face; models run
+  100% on-device via ONNX Runtime, work offline after download, and can be
+  deleted in Manage Cache. Preview
   on checkerboard, choose transparent/white/black/indigo/custom color, save
   PNG to gallery, share, save to Assets, or send straight to Social Composer.
 - **Workspace = settings only** — AI providers, Social accounts, Websites,

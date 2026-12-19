@@ -170,6 +170,10 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     // null = transparent; otherwise ARGB background
     var bgColor by remember { mutableStateOf<Int?>(null) }
     var bgName by remember { mutableStateOf("Transparent") }
+    var selectedModel by remember { mutableStateOf(loadBgModelChoice(context)) }
+    var downloadingId by remember { mutableStateOf<String?>(null) }
+    var downloadProgress by remember { mutableStateOf(0f) }
+    var cacheRefresh by remember { mutableStateOf(0) }
 
     fun process(uri: Uri) {
         busy = true; error = null; foreground = null; showBefore = false
@@ -178,13 +182,37 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 val bmp = withContext(Dispatchers.IO) { decodeScaled(context, uri) }
                     ?: throw IllegalStateException("Could not read that photo.")
                 original = bmp
-                foreground = segmentSubject(bmp)
+                val model = bgModelById(selectedModel)
+                foreground = if (model == null) segmentSubject(bmp)
+                    else withContext(Dispatchers.Default) { runBgModel(context, model, bmp) }
             } catch (e: Exception) {
                 error = (e.message ?: "Background removal failed.") +
-                    "\nFirst use downloads a small on-device model via Google Play " +
-                    "services — connect to the internet once, then it works offline."
+                    if (selectedModel == BG_QUICK)
+                        "\nFirst use downloads a small on-device model via Google Play " +
+                        "services — connect to the internet once, then it works offline."
+                    else "\nTry the Quick model, or delete and re-download this model " +
+                        "from Manage Cache if the file may be damaged."
             }
             busy = false
+        }
+    }
+    fun downloadModel(model: BgModel) {
+        if (downloadingId != null) return
+        downloadingId = model.id; downloadProgress = 0f; error = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    downloadBgModel(context, model) { p ->
+                        scope.launch(Dispatchers.Main) { downloadProgress = p }
+                    }
+                }
+                selectedModel = model.id
+                saveBgModelChoice(context, model.id)
+                toast("${model.name} downloaded — selected")
+            } catch (e: Exception) {
+                error = e.message ?: "Model download failed."
+            }
+            downloadingId = null; cacheRefresh++
         }
     }
     val pick = rememberLauncherForActivityResult(
@@ -203,10 +231,28 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     Screen("Background Remover", onBack = back) {
         Column(Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())) {
-            Text("Remove a photo background on-device — no API key, no upload. " +
-                "First use downloads a small AI model via Google Play services; " +
-                "after that it works offline.",
+            Text("Remove a photo background on-device — no API key, no upload.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(16.dp))
+            BgModelPicker(
+                context = context,
+                selectedId = selectedModel,
+                downloadingId = downloadingId,
+                downloadProgress = downloadProgress,
+                refreshKey = cacheRefresh,
+                onSelect = { id ->
+                    selectedModel = id; saveBgModelChoice(context, id)
+                    sourceUri?.let { if (foreground == null && !busy) process(it) }
+                },
+                onDownload = { downloadModel(it) },
+                onDelete = { model ->
+                    bgModelFile(context, model).delete()
+                    if (selectedModel == model.id) {
+                        selectedModel = BG_QUICK; saveBgModelChoice(context, BG_QUICK)
+                    }
+                    cacheRefresh++
+                    toast("${model.name} deleted")
+                })
             Spacer(Modifier.height(14.dp))
             PillButton(if (sourceUri == null) "Pick a photo" else "Pick another photo",
                 Modifier.fillMaxWidth()) {

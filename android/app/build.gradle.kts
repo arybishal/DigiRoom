@@ -24,8 +24,10 @@ android {
         applicationId = "com.digitalroom.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.8.0"
+        versionCode = 10
+        versionName = "0.8.1"
+        // ONNX Runtime ships large native libs; phones only need ARM ABIs
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -67,6 +69,8 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // Automation Recipes (v0.8): local scheduled generation
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+    // BG Remover downloadable models (v0.8.1): MODNet / ORMBG / BEN2 ONNX inference
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
