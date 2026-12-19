@@ -18,12 +18,27 @@ const val DEFAULT_GITHUB_REPO = "arybishal/DigiRoom"
 data class Brand(val id: String, val name: String, val website: String, val colorHex: String)
 data class Rule(val id: String, val text: String, val scope: String, val enabled: Boolean)
 data class Draft(val id: String, val title: String, val body: String, val brandId: String, val updated: Long,
-                 val templateId: String = "expert")
+                 val templateId: String = "expert",
+                 val websiteId: String = "", // WpSite id selected in Content Studio
+                 val featuredImagePath: String = "", // app-private file path
+                 val mediaPaths: List<String> = emptyList()) // in-article image file paths
 data class ArticleTemplate(val id: String, val name: String, val text: String) // empty text = bundled Expert asset
 data class WpSite(val id: String, val name: String, val url: String, val username: String, val appPassword: String)
 data class Post(
     val id: String, val caption: String, val platforms: List<String>, val brandId: String,
-    val epochMillis: Long, val status: String // Needs approval | Scheduled
+    val epochMillis: Long, val status: String, // Needs approval | Scheduled | Ready to post
+    val accountIds: List<String> = emptyList(),
+    val mediaUris: List<String> = emptyList()
+)
+
+data class SocialAccount(
+    val id: String, val platform: String, val handle: String,
+    val brandId: String, val createdAt: Long
+)
+
+data class SavedCaption(
+    val id: String, val text: String, val platform: String, val tone: String,
+    val brandId: String, val createdAt: Long
 )
 data class AssetItem(val id: String, val uri: String, val label: String)
 
@@ -57,6 +72,8 @@ data class AppData(
     val blogTemplateText: String = "", // empty = use bundled asset default
     val githubRepo: String = DEFAULT_GITHUB_REPO, // GitHub repo checked for auto-updates
     val autoUpdateCheck: Boolean = true,
+    val socialAccounts: List<SocialAccount> = emptyList(),
+    val savedCaptions: List<SavedCaption> = emptyList(),
     val automation: Map<String, Boolean> = mapOf(
         "New product → article + captions + image" to true,
         "Approval gate before publishing" to true,
@@ -86,7 +103,8 @@ object Store {
         put("rules", JSONArray().apply { d.rules.forEach { put(JSONObject().apply {
             put("id", it.id); put("text", it.text); put("scope", it.scope); put("enabled", it.enabled) }) } })
         put("drafts", JSONArray().apply { d.drafts.forEach { put(JSONObject().apply {
-            put("id", it.id); put("title", it.title); put("body", it.body); put("brandId", it.brandId); put("updated", it.updated); put("templateId", it.templateId) }) } })
+            put("id", it.id); put("title", it.title); put("body", it.body); put("brandId", it.brandId); put("updated", it.updated); put("templateId", it.templateId)
+            put("websiteId", it.websiteId); put("featuredImagePath", it.featuredImagePath); put("mediaPaths", JSONArray(it.mediaPaths)) }) } })
         put("templates", JSONArray().apply { d.templates.forEach { put(JSONObject().apply {
             put("id", it.id); put("name", it.name); put("text", it.text) }) } })
         put("selectedTemplateId", d.selectedTemplateId)
@@ -94,7 +112,8 @@ object Store {
             put("id", it.id); put("name", it.name); put("url", it.url); put("username", it.username); put("appPassword", it.appPassword) }) } })
         put("posts", JSONArray().apply { d.posts.forEach { put(JSONObject().apply {
             put("id", it.id); put("caption", it.caption); put("platforms", JSONArray(it.platforms))
-            put("brandId", it.brandId); put("epochMillis", it.epochMillis); put("status", it.status) }) } })
+            put("brandId", it.brandId); put("epochMillis", it.epochMillis); put("status", it.status)
+            put("accountIds", JSONArray(it.accountIds)); put("mediaUris", JSONArray(it.mediaUris)) }) } })
         put("assets", JSONArray().apply { d.assets.forEach { put(JSONObject().apply {
             put("id", it.id); put("uri", it.uri); put("label", it.label) }) } })
         put("backendUrl", d.backendUrl)
@@ -107,6 +126,12 @@ object Store {
         put("blogTemplateText", d.blogTemplateText)
         put("githubRepo", d.githubRepo)
         put("autoUpdateCheck", d.autoUpdateCheck)
+        put("socialAccounts", JSONArray().apply { d.socialAccounts.forEach { put(JSONObject().apply {
+            put("id", it.id); put("platform", it.platform); put("handle", it.handle)
+            put("brandId", it.brandId); put("createdAt", it.createdAt) }) } })
+        put("savedCaptions", JSONArray().apply { d.savedCaptions.forEach { put(JSONObject().apply {
+            put("id", it.id); put("text", it.text); put("platform", it.platform); put("tone", it.tone)
+            put("brandId", it.brandId); put("createdAt", it.createdAt) }) } })
         put("automation", JSONObject(d.automation))
     }
 
@@ -117,8 +142,14 @@ object Store {
             Brand(b.getString("id"), b.getString("name"), b.optString("website"), b.optString("colorHex", "#0A0A0A")) }
         val rules = (0 until arr("rules").length()).map { val r = arr("rules").getJSONObject(it)
             Rule(r.getString("id"), r.getString("text"), r.optString("scope", "Brand"), r.optBoolean("enabled", true)) }
+        fun strList(o: JSONObject, name: String): List<String> {
+            val a = o.optJSONArray(name) ?: return emptyList()
+            return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+        }
         val drafts = (0 until arr("drafts").length()).map { val r = arr("drafts").getJSONObject(it)
-            Draft(r.getString("id"), r.optString("title"), r.optString("body"), r.optString("brandId"), r.optLong("updated"), r.optString("templateId", "expert")) }
+            Draft(r.getString("id"), r.optString("title"), r.optString("body"), r.optString("brandId"), r.optLong("updated"),
+                r.optString("templateId", "expert"), r.optString("websiteId"),
+                r.optString("featuredImagePath"), strList(r, "mediaPaths")) }
         val templates = (0 until arr("templates").length()).map { val r = arr("templates").getJSONObject(it)
             ArticleTemplate(r.getString("id"), r.optString("name"), r.optString("text")) }
         val wpSites = (0 until arr("wpSites").length()).map { val r = arr("wpSites").getJSONObject(it)
@@ -126,7 +157,8 @@ object Store {
         val posts = (0 until arr("posts").length()).map { val r = arr("posts").getJSONObject(it)
             val pl = r.optJSONArray("platforms") ?: JSONArray()
             Post(r.getString("id"), r.optString("caption"), (0 until pl.length()).map { pl.getString(it) },
-                r.optString("brandId"), r.optLong("epochMillis"), r.optString("status", "Scheduled")) }
+                r.optString("brandId"), r.optLong("epochMillis"), r.optString("status", "Scheduled"),
+                strList(r, "accountIds"), strList(r, "mediaUris")) }
         val assets = (0 until arr("assets").length()).map { val r = arr("assets").getJSONObject(it)
             AssetItem(r.getString("id"), r.getString("uri"), r.optString("label")) }
         fun strMap(name: String): Map<String, String> {
@@ -154,6 +186,12 @@ object Store {
             blogTemplateText = o.optString("blogTemplateText"),
             githubRepo = o.optString("githubRepo", DEFAULT_GITHUB_REPO).ifBlank { DEFAULT_GITHUB_REPO },
             autoUpdateCheck = o.optBoolean("autoUpdateCheck", true),
+            socialAccounts = (0 until arr("socialAccounts").length()).map { val r = arr("socialAccounts").getJSONObject(it)
+                SocialAccount(r.getString("id"), r.optString("platform"), r.optString("handle"),
+                    r.optString("brandId"), r.optLong("createdAt")) },
+            savedCaptions = (0 until arr("savedCaptions").length()).map { val r = arr("savedCaptions").getJSONObject(it)
+                SavedCaption(r.getString("id"), r.optString("text"), r.optString("platform"),
+                    r.optString("tone"), r.optString("brandId"), r.optLong("createdAt")) },
             automation = boolMap("automation")
         )
     }

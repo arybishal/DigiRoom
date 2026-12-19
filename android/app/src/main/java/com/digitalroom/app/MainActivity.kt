@@ -8,7 +8,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +39,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -42,22 +49,66 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** App-wide dark state, set from the saved theme mode in DigitalRoomApp. Anime theme: yellow / black / white. */
+/**
+ * App-wide dark state, set from the saved theme mode in DigitalRoomApp.
+ * Design system v3.0 (docs-v2/DESIGN_SYSTEM.md): lime #E2FF41 on near-black /
+ * off-white, Plus Jakarta Sans, radius 24-32 cards, full pills, circular icon
+ * buttons, borderless soft surfaces. No outlines, no hard shadows.
+ * Lime is only ever paired with black text/icons.
+ */
 var IsDark by mutableStateOf(false)
-val Yellow = Color(0xFFFFD400)
-val Ink: Color get() = if (IsDark) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
-val OnInk: Color get() = if (IsDark) Color(0xFF0A0A0A) else Color.White
-val Paper: Color get() = if (IsDark) Color(0xFF0A0A0A) else Color(0xFFFFF6D6)
-val Card: Color get() = if (IsDark) Color(0xFF171717) else Color.White
-val Hairline: Color get() = if (IsDark) Color(0xFF333333) else Color(0xFFE8DFAE)
-val Outline: Color get() = if (IsDark) Yellow else Color(0xFF0A0A0A)
-val Muted: Color get() = if (IsDark) Color(0xFFB8B8B0) else Color(0xFF5C5747)
-val Green: Color get() = if (IsDark) Yellow else Color(0xFF7A5C00)
+val Lime = Color(0xFFE2FF41)
+val TrueBlack = Color(0xFF0A0A0A)
+val Charcoal = Color(0xFF1E1E1E)
+val CharcoalSoft = Color(0xFF292929)
+val OliveCircle = Color(0xFF2F361C)
+val Ink: Color get() = if (IsDark) Color.White else TrueBlack
+val OnInk: Color get() = if (IsDark) TrueBlack else Color.White
+val Paper: Color get() = if (IsDark) TrueBlack else Color(0xFFF4F4F2)
+val Card: Color get() = if (IsDark) Charcoal else Color.White
+val Soft: Color get() = if (IsDark) CharcoalSoft else Color(0xFFECECE9)
+val Hairline: Color get() = if (IsDark) Color(0xFF2C2C2C) else Color(0xFFE7E7E4)
+val Outline: Color get() = Hairline
+val Muted: Color get() = if (IsDark) Color(0xFFA3A3A3) else Color(0xFF737373)
+val Green: Color get() = if (IsDark) Lime else Color(0xFF4D7C0F)
+
+val Jakarta = FontFamily(
+    Font(R.font.plus_jakarta_sans_400, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans_500, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans_600, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans_700, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans_800, FontWeight.ExtraBold)
+)
+
+val AppTypography = Typography(
+    displayLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = (-1).sp),
+    displayMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.8).sp),
+    headlineLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.6).sp),
+    headlineMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 28.sp, letterSpacing = (-0.5).sp),
+    headlineSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.4).sp),
+    titleLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = (-0.3).sp),
+    titleMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = (-0.2).sp),
+    titleSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp),
+    bodyLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 21.sp),
+    bodyMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
+    bodySmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 17.sp),
+    labelMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp),
+    labelSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp)
+)
+
+val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(24.dp), large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp)
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,13 +134,14 @@ sealed interface Sub {
     data object Fashion : Sub
     data object ImageStudio : Sub
     data object Campaign : Sub
-    data class Composer(val postId: String?) : Sub
+    data class Composer(val postId: String?, val prefillCaption: String = "") : Sub
     data object Approvals : Sub
     data object Seo : Sub
     data object Analytics : Sub
     data object Brands : Sub
     data object Automation : Sub
     data object Hashtag : Sub
+    data object CaptionGen : Sub
 }
 
 @Composable
@@ -107,9 +159,15 @@ fun DigitalRoomApp() {
         Box(Modifier.fillMaxSize().background(Paper), Alignment.Center) { CircularProgressIndicator(color = Ink) }
         return
     }
+    val saveMutex = remember { Mutex() }
     fun update(fn: (AppData) -> AppData) {
-        val next = fn(d); data = next
-        scope.launch { Store.save(context, next) }
+        // Always apply to the LATEST state (not the snapshot captured at
+        // composition time) and serialize saves, writing the newest snapshot,
+        // so rapid updates (save key -> select model) can never overwrite
+        // each other with stale whole-JSON saves.
+        val current = data ?: return
+        data = fn(current)
+        scope.launch { saveMutex.withLock { data?.let { Store.save(context, it) } } }
     }
     fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
     BackHandler(enabled = sub != null) { sub = null }
@@ -123,7 +181,7 @@ fun DigitalRoomApp() {
     fun checkUpdates(manual: Boolean) {
         scope.launch {
             if (manual) updateStatus = "Checking for updates…"
-            when (val r = Updater.check(d.githubRepo)) {
+            when (val r = Updater.check(DEFAULT_GITHUB_REPO)) {
                 is Updater.CheckResult.Available -> { updateInfo = r.info; updateStatus = null }
                 Updater.CheckResult.UpToDate ->
                     if (manual) updateStatus = "✓ You're on the latest version (${BuildConfig.VERSION_NAME})."
@@ -137,29 +195,53 @@ fun DigitalRoomApp() {
     val dark = when (d.themeMode) { "Dark" -> true; "Light" -> false; else -> systemDark }
     if (IsDark != dark) IsDark = dark
     MaterialTheme(colorScheme = if (dark) darkColorScheme(
-        primary = Yellow, onPrimary = Color.Black, background = Paper,
-        surface = Card, onSurface = Ink, outline = Hairline,
-        surfaceVariant = Card, onSurfaceVariant = Muted
+        primary = Lime, onPrimary = TrueBlack, primaryContainer = Lime, onPrimaryContainer = TrueBlack,
+        secondary = Color.White, onSecondary = TrueBlack, secondaryContainer = CharcoalSoft, onSecondaryContainer = Color.White,
+        background = Paper, onBackground = Ink, surface = Card, onSurface = Ink,
+        surfaceVariant = Soft, onSurfaceVariant = Muted, outline = Hairline, outlineVariant = Hairline,
+        inverseSurface = Color.White, inverseOnSurface = TrueBlack, inversePrimary = TrueBlack,
+        error = Color(0xFFF2B8B5), onError = Color(0xFF601410)
     ) else lightColorScheme(
-        primary = Yellow, onPrimary = Color.Black, background = Paper,
-        surface = Card, onSurface = Ink, outline = Hairline,
-        surfaceVariant = Card, onSurfaceVariant = Muted
-    )) {
+        primary = Lime, onPrimary = TrueBlack, primaryContainer = Lime, onPrimaryContainer = TrueBlack,
+        secondary = TrueBlack, onSecondary = Color.White, secondaryContainer = Soft, onSecondaryContainer = TrueBlack,
+        background = Paper, onBackground = Ink, surface = Card, onSurface = Ink,
+        surfaceVariant = Soft, onSurfaceVariant = Muted, outline = Hairline, outlineVariant = Hairline,
+        inverseSurface = TrueBlack, inverseOnSurface = Color.White, inversePrimary = Lime,
+        error = Color(0xFFB3261E), onError = Color.White
+    ), typography = AppTypography, shapes = AppShapes) {
 
     Scaffold(
         containerColor = Paper,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = Card) {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t && sub == null,
-                        onClick = { tab = t; sub = null },
-                        icon = { Icon(t.icon, t.label) }, label = { Text(t.label, fontSize = 10.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color.Black, selectedTextColor = Ink,
-                            indicatorColor = Yellow, unselectedIconColor = Muted, unselectedTextColor = Muted)
-                    )
+            // Floating dark pill nav (reference): lime pill = selected (icon+label),
+            // charcoal circles = unselected (icon only). Black in both themes.
+            Box(Modifier.fillMaxWidth().background(Paper)
+                .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
+                    .background(TrueBlack).padding(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Tab.entries.forEach { t ->
+                        val selected = tab == t && sub == null
+                        if (selected) {
+                            Row(Modifier.animateContentSize().clip(RoundedCornerShape(50))
+                                .background(Lime).clickable { tab = t; sub = null }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(t.icon, t.label, tint = TrueBlack, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(t.label, color = TrueBlack, fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        } else {
+                            Box(Modifier.animateContentSize().size(44.dp).clip(CircleShape)
+                                .background(CharcoalSoft).clickable { tab = t; sub = null },
+                                Alignment.Center) {
+                                Icon(t.icon, t.label, tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -183,13 +265,14 @@ fun DigitalRoomApp() {
                 Sub.Fashion -> FashionScreen(d, ::update, { sub = null }, ::toast)
                 Sub.ImageStudio -> ImageStudioScreen(d, { sub = null }, ::toast)
                 Sub.Campaign -> CampaignScreen(d, ::update, { sub = null }, ::toast)
-                is Sub.Composer -> ComposerScreen(d, s.postId, ::update, { sub = null }, ::toast)
+                is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, ::update, { sub = null }, ::toast)
                 Sub.Approvals -> ApprovalsScreen(d, ::update, { sub = it }, ::toast)
                 Sub.Seo -> SeoScreen(d, { sub = null })
                 Sub.Analytics -> AnalyticsScreen(d, { sub = null })
                 Sub.Brands -> BrandsScreen(d, ::update, { sub = null }, ::toast)
                 Sub.Automation -> AutomationScreen(d, ::update, { sub = null })
                 Sub.Hashtag -> HashtagScreen(d, { sub = null }, { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.CaptionGen -> CaptionGenScreen(d, ::update, { sub = it }, { sub = null }, ::toast) { tab = it; sub = null }
             }
         }
     }
@@ -197,20 +280,20 @@ fun DigitalRoomApp() {
         AlertDialog(
             onDismissRequest = { if (downloadProgress == null) { updateInfo = null; updateError = null } },
             containerColor = Card,
-            title = { Text("✦ Update available!", fontWeight = FontWeight.ExtraBold) },
+            title = { Text("Update available", fontWeight = FontWeight.SemiBold) },
             text = {
                 Column {
                     Text("DigitalRoom ${info.versionName} is ready (you have ${BuildConfig.VERSION_NAME}).",
                         fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     if (info.features.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
-                        Text("What's new:", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        Text("What's new:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Spacer(Modifier.height(6.dp))
                         Column(Modifier.heightIn(max = 220.dp)
                             .verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                             info.features.forEachIndexed { i, f ->
                                 Row(Modifier.padding(vertical = 3.dp)) {
-                                    Text("${i + 1}.", fontWeight = FontWeight.ExtraBold,
+                                    Text("${i + 1}.", fontWeight = FontWeight.SemiBold,
                                         color = Green, fontSize = 13.sp,
                                         modifier = Modifier.width(28.dp))
                                     Text(f, color = Ink, fontSize = 13.sp)
@@ -222,12 +305,12 @@ fun DigitalRoomApp() {
                         Spacer(Modifier.height(14.dp))
                         if (prog >= 0) {
                             LinearProgressIndicator(progress = { prog / 100f },
-                                modifier = Modifier.fillMaxWidth(), color = Yellow, trackColor = Hairline)
+                                modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = Hairline)
                             Text("Downloading… $prog%", color = Muted, fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 6.dp))
                         } else {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(),
-                                color = Yellow, trackColor = Hairline)
+                                color = Lime, trackColor = Hairline)
                             Text("Downloading…", color = Muted, fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 6.dp))
                         }
@@ -280,83 +363,95 @@ fun DigitalRoomApp() {
 }
 
 // ---------- common UI ----------
+/** Circular icon button on a soft/white/charcoal circle (reference pattern). */
+@Composable fun CircleButton(icon: ImageVector, desc: String, bg: Color = Card, tint: Color = Ink,
+                           size: Int = 48, dot: Boolean = false, onClick: () -> Unit) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(bg).clickable { onClick() }, Alignment.Center) {
+        Icon(icon, desc, tint = tint, modifier = Modifier.size(20.dp))
+        if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 11.dp)
+            .size(9.dp).clip(CircleShape).background(Lime))
+    }
+}
+
 @Composable fun Screen(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Paper)) {
-        Row(Modifier.fillMaxWidth().background(Yellow).padding(horizontal = 16.dp, vertical = 12.dp),
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.Black) }
-            Text("✦ $title", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.5).sp, color = Color.Black)
+            if (onBack != null) {
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.6).sp, color = Ink, maxLines = 1)
         }
-        HorizontalDivider(color = Color.Black, thickness = 2.dp)
-        Column(Modifier.fillMaxSize().padding(16.dp), content = content)
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), content = content)
     }
 }
 
 @Composable fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Box(modifier) {
-        Box(Modifier.matchParentSize().offset(x = 4.dp, y = 4.dp)
-            .clip(RoundedCornerShape(18.dp)).background(if (IsDark) Yellow else Color.Black))
-        Column(Modifier.clip(RoundedCornerShape(18.dp)).background(Card)
-            .border(2.dp, Outline, RoundedCornerShape(18.dp)).padding(14.dp), content = content)
-    }
+    Column(modifier.clip(RoundedCornerShape(26.dp)).background(Card).padding(18.dp), content = content)
 }
 
+/** dark=true: lime primary (black text). dark=false: soft tertiary pill. */
 @Composable fun PillButton(text: String, modifier: Modifier = Modifier, dark: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = modifier.height(50.dp), shape = RoundedCornerShape(50),
+    Button(onClick = onClick, modifier = modifier.height(56.dp), shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (dark) Yellow else Card,
-            contentColor = if (dark) Color.Black else Ink),
-        border = androidx.compose.foundation.BorderStroke(2.dp, Outline),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp)
-    ) { Text(text, fontWeight = FontWeight.ExtraBold) }
+            containerColor = if (dark) Lime else Soft,
+            contentColor = if (dark) TrueBlack else Ink),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp)
+    ) { Text(text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
 }
 
 @Composable fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(50))
-        .background(if (selected) Yellow else Card)
-        .border(2.dp, Outline, RoundedCornerShape(50))
-        .clickable { onClick() }.padding(horizontal = 13.dp, vertical = 8.dp)) {
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
-            color = if (selected) Color.Black else Ink)
+        .background(if (selected) Lime else Soft)
+        .clickable { onClick() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            color = if (selected) TrueBlack else Ink, maxLines = 1)
     }
 }
 
 @Composable fun SectionLabel(text: String) {
-    Box(Modifier.padding(top = 18.dp, bottom = 10.dp).clip(RoundedCornerShape(8.dp))
-        .background(Yellow).border(2.dp, Color.Black, RoundedCornerShape(8.dp))
-        .padding(horizontal = 10.dp, vertical = 4.dp)) {
-        Text("★ " + text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-            color = Color.Black, letterSpacing = 1.2.sp)
-    }
+    Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink,
+        letterSpacing = (-0.3).sp,
+        modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))
 }
 
 @Composable fun MenuRow(icon: ImageVector, title: String, subtitle: String, trailing: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card)
-        .border(2.dp, Outline, RoundedCornerShape(16.dp)).clickable { onClick() }.padding(14.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Card)
+        .clickable { onClick() }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Yellow)
-            .border(2.dp, Color.Black, RoundedCornerShape(12.dp)), Alignment.Center) {
-            Icon(icon, null, tint = Color.Black, modifier = Modifier.size(20.dp)) }
+        Box(Modifier.size(48.dp).clip(CircleShape).background(Soft), Alignment.Center) {
+            Icon(icon, null, tint = Ink, modifier = Modifier.size(21.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
             Text(subtitle, color = Muted, fontSize = 12.sp)
         }
-        if (trailing != null) Text(trailing, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Green)
-        Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+        if (trailing != null) {
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+                .padding(horizontal = 10.dp, vertical = 5.dp)) {
+                Text(trailing, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        Box(Modifier.size(32.dp).clip(CircleShape).background(Soft), Alignment.Center) {
+            Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp)) }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(10.dp))
 }
 
 @Composable fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
                    singleLine: Boolean = true, password: Boolean = false, minLines: Int = 1) {
     OutlinedTextField(value, onChange, label = { Text(label) }, modifier = modifier.fillMaxWidth(),
-        singleLine = singleLine, minLines = minLines, shape = RoundedCornerShape(14.dp),
+        singleLine = singleLine, minLines = minLines, shape = RoundedCornerShape(20.dp),
         visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Outline, unfocusedBorderColor = Outline,
-            focusedContainerColor = Card, unfocusedContainerColor = Card))
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Ink, unfocusedBorderColor = Color.Transparent,
+            focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+            focusedLabelColor = Ink, unfocusedLabelColor = Muted,
+            focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink))
 }
 
 fun fmtDateTime(ms: Long): String = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(ms))
@@ -375,46 +470,119 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
 }
 
 // ---------- Home ----------
+/** Bento stat card alternating charcoal / white in both themes (reference). */
+@Composable fun StatCard(modifier: Modifier, darkCard: Boolean, icon: ImageVector,
+                       value: String, label: String, pill: String, onClick: () -> Unit) {
+    val bg = if (darkCard) Charcoal else Color.White
+    val fg = if (darkCard) Color.White else TrueBlack
+    val sub = if (darkCard) Color.White.copy(alpha = 0.6f) else TrueBlack.copy(alpha = 0.55f)
+    Column(modifier.height(136.dp).clip(RoundedCornerShape(28.dp)).background(bg)
+        .clickable { onClick() }.padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(CircleShape)
+                .background(if (darkCard) CharcoalSoft else Color(0xFFF0F0EE)), Alignment.Center) {
+                Icon(icon, null, tint = fg, modifier = Modifier.size(19.dp)) }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.clip(RoundedCornerShape(50))
+                .background(if (darkCard) Lime else Color(0xFFF0F0EE))
+                .padding(horizontal = 9.dp, vertical = 4.dp)) {
+                Text(pill, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack, maxLines = 1) }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(value, fontSize = 30.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.8).sp, color = fg)
+        Text(label, fontSize = 12.sp, color = sub)
+    }
+}
+
 @Composable
 fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, goTab: (Tab) -> Unit) {
     val pending = d.posts.count { it.status == "Needs approval" }
+    val scheduled = d.posts.count { it.status == "Scheduled" }
     val next = d.posts.filter { it.status == "Scheduled" }.minByOrNull { it.epochMillis }
-    LazyColumn(Modifier.fillMaxSize().background(Paper).padding(16.dp)) {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val greeting = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
+    // Real counts only — bars are drafts / approvals / scheduled / assets / brands.
+    val bars = listOf(d.drafts.size, pending, scheduled, d.assets.size, d.brands.size)
+    val barMax = (bars.maxOrNull() ?: 0).coerceAtLeast(1)
+    LazyColumn(Modifier.fillMaxSize().background(Paper).padding(horizontal = 20.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Digital", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Room", fontSize = 22.sp, fontStyle = FontStyle.Italic)
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CircleButton(Icons.Filled.Bolt, "Create", bg = OliveCircle, tint = Lime, size = 52) { goTab(Tab.Create) }
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.size(36.dp).clip(CircleShape).background(Yellow).border(2.dp, Color.Black, CircleShape), Alignment.Center) {
-                    Text(d.activeBrand.name.take(1), color = Color.Black, fontWeight = FontWeight.Bold) }
+                CircleButton(Icons.Filled.Notifications, "Approvals", size = 52, dot = pending > 0) { go(Sub.Approvals) }
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(52.dp).clip(CircleShape)
+                    .background(try { Color(android.graphics.Color.parseColor(d.activeBrand.colorHex)) }
+                                catch (_: Exception) { TrueBlack })
+                    .clickable { go(Sub.Brands) }, Alignment.Center) {
+                    Text(d.activeBrand.name.take(1), color = Color.White,
+                        fontWeight = FontWeight.SemiBold, fontSize = 18.sp) }
             }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(26.dp))
+            Text("$greeting,", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Muted)
+            Text(d.activeBrand.name, fontSize = 32.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.8).sp, color = Ink, maxLines = 1)
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 d.brands.forEach { b -> Chip(b.name, b.id == d.activeBrandId) { update { it.copy(activeBrandId = b.id) } } }
             }
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Yellow)
-                .border(2.dp, Color.Black, RoundedCornerShape(20.dp)).padding(16.dp)) {
+            Spacer(Modifier.height(18.dp))
+            // Lime hero card (reference screen 1) with a real headline metric.
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Lime)
+                .clickable { goTab(Tab.Calendar) }.padding(22.dp)) {
                 Column {
-                    Text("✦ ONE ROOM FOR YOUR", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.Black)
-                    Text("WHOLE MARKETING!", fontSize = 28.sp, fontWeight = FontWeight.Black,
-                        letterSpacing = (-0.8).sp, lineHeight = 32.sp, color = Color.Black)
+                    Row(verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Scheduled posts", fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                color = TrueBlack.copy(alpha = 0.65f))
+                            Text("$scheduled", fontSize = 56.sp, fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-1.5).sp, lineHeight = 60.sp, color = TrueBlack)
+                        }
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), Alignment.Center) {
+                            Icon(Icons.Filled.ArrowOutward, "Open calendar", tint = TrueBlack,
+                                modifier = Modifier.size(19.dp)) }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)) {
+                            Text("${d.publishingMode} mode", fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold, color = TrueBlack) }
+                        Spacer(Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.Bottom) {
+                            bars.forEach { v ->
+                                Box(Modifier.width(7.dp)
+                                    .height((6 + 30 * v / barMax).dp)
+                                    .clip(RoundedCornerShape(50)).background(TrueBlack))
+                            }
+                        }
+                    }
                 }
             }
-            Text("Starter brands are editable in Brands. Publishing mode: ${d.publishingMode}.",
-                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(next?.let { "Next: ${fmtDateTime(it.epochMillis)} · ${it.caption.take(48)}" }
+                    ?: "Nothing scheduled yet — your queue, drafts and approvals live here.",
+                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CardBox(Modifier.weight(1f)) {
-                    Text("SCHEDULED", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
-                    Text("${d.posts.count { it.status == "Scheduled" }}", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("posts in queue", color = Muted, fontSize = 11.sp)
-                }
-                CardBox(Modifier.weight(1f)) {
-                    Text("DRAFTS", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
-                    Text("${d.drafts.size}", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("saved on this phone", color = Muted, fontSize = 11.sp)
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard(Modifier.weight(1f), darkCard = true, icon = Icons.Filled.Edit,
+                    value = "${d.drafts.size}", label = "Drafts",
+                    pill = "${d.rules.count { it.enabled }} rules on") { go(Sub.Editor(null)) }
+                StatCard(Modifier.weight(1f), darkCard = false, icon = Icons.Filled.CheckCircle,
+                    value = "$pending", label = "Approvals waiting",
+                    pill = if (pending > 0) "needs you" else "all clear") { go(Sub.Approvals) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard(Modifier.weight(1f), darkCard = false, icon = Icons.Filled.DateRange,
+                    value = "$scheduled", label = "Scheduled posts",
+                    pill = d.publishingMode) { goTab(Tab.Calendar) }
+                StatCard(Modifier.weight(1f), darkCard = true, icon = Icons.Filled.PhotoLibrary,
+                    value = "${d.assets.size}", label = "Assets",
+                    pill = "${d.brands.size} brands") { goTab(Tab.Assets) }
             }
             SectionLabel("Needs you")
             MenuRow(Icons.Filled.CheckCircle, "$pending approval${if (pending == 1) "" else "s"} waiting",
@@ -422,6 +590,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
             MenuRow(Icons.Filled.Schedule, next?.let { "Next: ${fmtDateTime(it.epochMillis)}" } ?: "Nothing scheduled yet",
                 next?.caption?.take(60) ?: "Create a social post to fill the calendar") { goTab(Tab.Calendar) }
             SectionLabel("Tools")
+            MenuRow(Icons.Filled.ChatBubble, "Caption Generator", "Topic → 6 captions, copied ones auto-save") { go(Sub.CaptionGen) }
             MenuRow(Icons.Filled.Tag, "Hashtag Generator", "Paste a caption → 6 sets of 5 hashtags") { go(Sub.Hashtag) }
             SectionLabel("Modules")
             MenuRow(Icons.Filled.Edit, "Content Studio", "Blog writer + drafts, your writing rules") { go(Sub.BlogNew) }
@@ -431,6 +600,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
             MenuRow(Icons.Filled.BarChart, "Analytics", "What worked, per brand") { go(Sub.Analytics) }
             MenuRow(Icons.Filled.AutoMode, "Automation", "Workflows with approval gates") { go(Sub.Automation) }
             MenuRow(Icons.Filled.Business, "Brands", "Brand kits, accounts, isolation") { go(Sub.Brands) }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -447,6 +617,7 @@ fun CreateScreen(go: (Sub) -> Unit) {
         MenuRow(Icons.Filled.Image, "AI image", "Product shots, posters, thumbnails") { go(Sub.ImageStudio) }
         MenuRow(Icons.Filled.Checkroom, "Fashion try-on", "Model photo + garment photo") { go(Sub.Fashion) }
         MenuRow(Icons.Filled.Campaign, "Campaign", "One idea → article + social drafts") { go(Sub.Campaign) }
+        MenuRow(Icons.Filled.ChatBubble, "Caption Generator", "Topic in → 6 captions, copied ones auto-save") { go(Sub.CaptionGen) }
         MenuRow(Icons.Filled.Tag, "Hashtag Generator", "Caption in → 6 sets of 5 hashtags") { go(Sub.Hashtag) }
     }
 }
@@ -473,15 +644,17 @@ fun TemplateDropdown(d: AppData, selectedId: String, onSelect: (ArticleTemplate)
             label = { Text("Article template") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(20.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Outline, unfocusedBorderColor = Outline,
-                focusedContainerColor = Card, unfocusedContainerColor = Card))
+                focusedBorderColor = Ink, unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                focusedLabelColor = Ink, unfocusedLabelColor = Muted,
+                focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink))
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             d.templates.forEach { t ->
                 DropdownMenuItem(
-                    text = { Text((if (t.id == selected?.id) "★ " else "") + t.name,
-                        fontWeight = if (t.id == selected?.id) FontWeight.ExtraBold else FontWeight.Normal) },
+                    text = { Text(t.name,
+                        fontWeight = if (t.id == selected?.id) FontWeight.SemiBold else FontWeight.Normal) },
                     onClick = { open = false; onSelect(t) })
             }
         }
@@ -489,15 +662,136 @@ fun TemplateDropdown(d: AppData, selectedId: String, onSelect: (ArticleTemplate)
 }
 
 // ---------- Blog writer ----------
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var topic by remember { mutableStateOf("") }
     var question by remember { mutableStateOf("") }
     var keyword by remember { mutableStateOf("") }
-    var brand by remember(d.activeBrandId) { mutableStateOf("${d.activeBrand.name} (${d.activeBrand.website})") }
     var templateId by remember { mutableStateOf(d.selectedTemplateId) }
+    // Connected WordPress websites only — never sample/default brands as websites.
+    var websiteId by remember { mutableStateOf(d.wpSites.firstOrNull()?.id ?: "") }
+    var siteMenu by remember { mutableStateOf(false) }
+    var featured by remember { mutableStateOf(true) }
+    var media by remember { mutableStateOf(true) }
+    var mediaCount by remember { mutableStateOf(2) }
+    var busy by remember { mutableStateOf<String?>(null) }
     val template = d.templates.firstOrNull { it.id == templateId } ?: d.templates.first()
+    val site = d.wpSites.firstOrNull { it.id == websiteId }
+    val brandLabel = site?.let { "${it.name} (${it.url})" } ?: "${d.activeBrand.name} (${d.activeBrand.website})"
+
+    fun saveImage(img: Ai.GeneratedImage, name: String): String {
+        val dir = java.io.File(context.filesDir, "draft-images").apply { mkdirs() }
+        val ext = if (img.mimeType.contains("jpeg") || img.mimeType.contains("jpg")) "jpg" else "png"
+        val f = java.io.File(dir, "$name.$ext")
+        f.writeBytes(img.bytes)
+        return f.absolutePath
+    }
+
+    fun create() {
+        if (topic.isBlank()) { toast("Add a topic first"); return }
+        if (busy != null) return
+        val id = newId()
+        val brief = buildString {
+            appendLine("TOPIC: $topic")
+            appendLine("CORE QUESTION: $question")
+            appendLine("BRAND/WEBSITE: $brandLabel")
+            appendLine("PRIMARY KEYWORD: $keyword")
+            appendLine()
+            appendLine("— Template applied: ${template.name} —")
+            appendLine(applyBlogTemplate(resolveTemplateText(context, d, template), topic, question, brandLabel, keyword))
+            appendLine()
+            appendLine("— ARTICLE STARTS HERE —")
+        }
+        scope.launch {
+            val notes = mutableListOf<String>()
+            // 1) Complete article
+            busy = "Generating article…"
+            val provider = d.defaultTextProvider
+            val prompt = buildString {
+                appendLine(resolveTemplateText(context, d, template))
+                appendLine()
+                appendLine("Write the complete article now, in markdown with ## section headings.")
+                appendLine("Topic/headline: $topic")
+                if (question.isNotBlank()) appendLine("Core question readers ask: $question")
+                if (keyword.isNotBlank()) appendLine("Primary keyword: $keyword")
+                appendLine("Brand/Website: $brandLabel")
+                val rules = d.rules.filter { it.enabled }
+                if (rules.isNotEmpty()) {
+                    appendLine("Extra writing rules:")
+                    rules.forEach { appendLine("- ${it.text}") }
+                }
+            }
+            var article = ""
+            when (val r = Ai.generateText(provider, d.apiKeys[provider] ?: "",
+                    d.selectedModels[provider] ?: "", prompt)) {
+                is Ai.Result.Ok -> article = r.value
+                is Ai.Result.Err -> notes.add("Article not generated: ${r.message}")
+            }
+            // 2) Featured image
+            var featuredPath = ""
+            if (featured) {
+                busy = "Generating featured image…"
+                val fp = "Wide 16:9 blog featured image about: $topic" +
+                    (if (keyword.isNotBlank()) " ($keyword)" else "") +
+                    ". Clean, professional, photorealistic, no text, no words, no logo."
+                when (val r = Ai.generateImage(fp, d.apiKeys, provider)) {
+                    is Ai.Result.Ok -> featuredPath = saveImage(r.value, "$id-featured")
+                    is Ai.Result.Err -> notes.add("Featured image not generated: ${r.message}")
+                }
+            }
+            // 3) In-article media, spread across sections
+            val mediaPaths = mutableListOf<String>()
+            if (media && article.isNotBlank()) {
+                val headings = article.lines().filter { it.startsWith("## ") }
+                    .map { it.drop(3).trim() }
+                val angles = listOf("close-up detail", "in everyday use", "step-by-step process",
+                    "comparison of options", "finished result", "behind the scenes")
+                for (i in 0 until mediaCount) {
+                    busy = "Generating media ${i + 1} of $mediaCount…"
+                    val section = headings.getOrNull(i * headings.size.coerceAtLeast(1) / mediaCount)
+                    val mp = "Blog in-article photo about: $topic" +
+                        (if (section != null) ", section: $section" else "") +
+                        ", ${angles[i % angles.size]}. Photorealistic, natural light, no text, no logo."
+                    when (val r = Ai.generateImage(mp, d.apiKeys, provider)) {
+                        is Ai.Result.Ok -> mediaPaths.add(saveImage(r.value, "$id-media-${i + 1}"))
+                        is Ai.Result.Err -> notes.add("Media ${i + 1} not generated: ${r.message}")
+                    }
+                }
+                if (mediaPaths.isNotEmpty()) {
+                    val lines = article.lines().toMutableList()
+                    val headingIdx = lines.indices.filter { lines[it].startsWith("## ") }
+                    // Insert from the end so earlier indices stay valid; spread evenly.
+                    val spots = mediaPaths.indices.map { i ->
+                        if (headingIdx.isEmpty()) (lines.size * (i + 1) / (mediaPaths.size + 1))
+                        else headingIdx[(i * headingIdx.size / mediaPaths.size).coerceIn(0, headingIdx.lastIndex)] + 2
+                    }
+                    mediaPaths.indices.reversed().forEach { i ->
+                        val at = spots[i].coerceIn(0, lines.size)
+                        lines.add(at, "")
+                        lines.add(at + 1, "![$topic](${mediaPaths[i]})")
+                        lines.add(at + 2, "")
+                    }
+                    article = lines.joinToString("\n")
+                }
+            }
+            val bodyText = if (article.isNotBlank()) article else brief
+            val draft = Draft(id, topic, bodyText, d.activeBrandId, System.currentTimeMillis(),
+                template.id, websiteId = site?.id ?: "",
+                featuredImagePath = featuredPath, mediaPaths = mediaPaths)
+            update { it.copy(drafts = listOf(draft) + it.drafts) }
+            busy = null
+            toast(when {
+                notes.isEmpty() -> "Complete draft created with ${template.name}"
+                article.isNotBlank() -> "Draft created. " + notes.first()
+                else -> "Brief draft saved. " + notes.first()
+            })
+            go(Sub.Editor(id))
+        }
+    }
+
     Screen("New blog post", onBack = { go(Sub.Editor(null)) }) {
         LazyColumn {
             item {
@@ -508,36 +802,88 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Selected template's rules are applied to this article.",
                         color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { go(Sub.Templates) }) { Text("Manage templates", color = Ink, fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { go(Sub.Templates) }) { Text("Manage templates", color = Ink, fontWeight = FontWeight.SemiBold) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Field(topic, { topic = it }, "Topic")
                 Spacer(Modifier.height(10.dp))
                 Field(question, { question = it }, "Core Question (exact question readers ask)")
                 Spacer(Modifier.height(10.dp))
-                Field(brand, { brand = it }, "Brand / Website")
+                if (d.wpSites.isEmpty()) {
+                    CardBox(Modifier.fillMaxWidth()) {
+                        Text("No website connected yet", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("Connect your WordPress website to select it here and publish directly. " +
+                            "Until then the article is written for ${d.activeBrand.name}.",
+                            color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(10.dp))
+                        PillButton("Add website", Modifier.fillMaxWidth(), dark = false) { go(Sub.Websites) }
+                    }
+                } else {
+                    ExposedDropdownMenuBox(expanded = siteMenu, onExpandedChange = { siteMenu = it }) {
+                        OutlinedTextField(
+                            value = site?.let { "${it.name} (${it.url})" } ?: "Select website",
+                            onValueChange = {}, readOnly = true, label = { Text("Website") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = siteMenu) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Ink, unfocusedBorderColor = Color.Transparent,
+                                focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                                focusedLabelColor = Ink, unfocusedLabelColor = Muted,
+                                focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink))
+                        ExposedDropdownMenu(expanded = siteMenu, onDismissRequest = { siteMenu = false }) {
+                            d.wpSites.forEach { s ->
+                                DropdownMenuItem(text = { Text("${s.name} — ${s.url}") },
+                                    onClick = { websiteId = s.id; siteMenu = false })
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Field(keyword, { keyword = it }, "Primary Keyword")
-                Spacer(Modifier.height(16.dp))
-                PillButton("Create blog brief & draft", Modifier.fillMaxWidth()) {
-                    if (topic.isBlank()) { toast("Add a topic first"); return@PillButton }
-                    val brief = buildString {
-                        appendLine("TOPIC: $topic")
-                        appendLine("CORE QUESTION: $question")
-                        appendLine("BRAND/WEBSITE: $brand")
-                        appendLine("PRIMARY KEYWORD: $keyword")
-                        appendLine()
-                        appendLine("— Template applied: ${template.name} —")
-                        appendLine(applyBlogTemplate(resolveTemplateText(context, d, template), topic, question, brand, keyword))
-                        appendLine()
-                        appendLine("— ARTICLE STARTS HERE —")
+                Spacer(Modifier.height(14.dp))
+                CardBox(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(featured, { featured = it },
+                            colors = CheckboxDefaults.colors(checkedColor = Lime, checkmarkColor = TrueBlack))
+                        Column(Modifier.weight(1f)) {
+                            Text("Generate featured image", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
+                            Text("One wide cover image for the post", color = Muted, fontSize = 12.sp)
+                        }
                     }
-                    val id = newId()
-                    update { it.copy(drafts = listOf(Draft(id, topic, brief, d.activeBrandId, System.currentTimeMillis(), template.id)) + it.drafts) }
-                    toast("Draft created with ${template.name}")
-                    go(Sub.Editor(id))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(media, { media = it },
+                            colors = CheckboxDefaults.colors(checkedColor = Lime, checkmarkColor = TrueBlack))
+                        Column(Modifier.weight(1f)) {
+                            Text("Add media inside the post", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
+                            Text("Images placed between article sections", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                    if (media) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, top = 4.dp)) {
+                            Text("How many media images?", color = Muted, fontSize = 12.sp,
+                                modifier = Modifier.weight(1f))
+                            CircleButton(Icons.Filled.Remove, "Fewer", bg = Soft, size = 40) {
+                                if (mediaCount > 1) mediaCount-- }
+                            Text("$mediaCount", fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                                color = Ink, modifier = Modifier.padding(horizontal = 14.dp))
+                            CircleButton(Icons.Filled.Add, "More", bg = Soft, size = 40) {
+                                if (mediaCount < 6) mediaCount++ }
+                        }
+                    }
                 }
-                Text("In the editor, tap “Generate article with AI” (your key + selected model) or write it yourself following the brief.",
+                Spacer(Modifier.height(16.dp))
+                PillButton(busy ?: "Create blog brief & draft", Modifier.fillMaxWidth()) { create() }
+                if (busy != null) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lime, trackColor = Hairline)
+                }
+                Text("This generates the complete article" +
+                    (if (featured) ", featured image" else "") +
+                    (if (media) " and $mediaCount in-article media image${if (mediaCount == 1) "" else "s"}" else "") +
+                    " together, using your own AI key. If image generation is not available on your key/plan, " +
+                    "the draft is still saved and you are told honestly.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             }
         }
@@ -558,7 +904,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
     var templateId by remember(draftId) { mutableStateOf(existing?.templateId ?: d.selectedTemplateId) }
     var generating by remember { mutableStateOf(false) }
     var confirmGenerate by remember { mutableStateOf(false) }
-    var siteId by remember { mutableStateOf(d.wpSites.firstOrNull()?.id ?: "") }
+    var siteId by remember(draftId) { mutableStateOf(existing?.websiteId?.ifBlank { null } ?: d.wpSites.firstOrNull()?.id ?: "") }
     var wpStatus by remember { mutableStateOf("draft") }
     var publishing by remember { mutableStateOf(false) }
     var confirmPublish by remember { mutableStateOf(false) }
@@ -570,7 +916,11 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
 
     fun saveDraft(showToast: Boolean = true) {
         val id = existing?.id ?: newId()
-        val draft = Draft(id, title.ifBlank { "Untitled" }, body, d.activeBrandId, System.currentTimeMillis(), templateId)
+        val draft = Draft(id, title.ifBlank { "Untitled" }, body, existing?.brandId ?: d.activeBrandId,
+            System.currentTimeMillis(), templateId,
+            websiteId = siteId.ifBlank { existing?.websiteId ?: "" },
+            featuredImagePath = existing?.featuredImagePath ?: "",
+            mediaPaths = existing?.mediaPaths ?: emptyList())
         update { it.copy(drafts = listOf(draft) + it.drafts.filter { x -> x.id != id }) }
         if (showToast) toast("Draft saved on this phone")
     }
@@ -603,13 +953,44 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
         val s = site ?: return
         publishing = true; publishResult = null
         scope.launch {
-            when (val r = WordPress.publish(s, title.ifBlank { "Untitled" }, markdownToHtml(body), wpStatus)) {
+            val mediaNotes = mutableListOf<String>()
+            var html = markdownToHtml(body)
+            var featuredId = 0L
+            val featuredPath = existing?.featuredImagePath ?: ""
+            if (featuredPath.isNotBlank()) {
+                val f = java.io.File(featuredPath)
+                if (f.exists()) {
+                    val mime = if (f.extension.equals("jpg", true) || f.extension.equals("jpeg", true))
+                        "image/jpeg" else "image/png"
+                    when (val up = WordPress.uploadMedia(s, f.readBytes(), f.name, mime)) {
+                        is Ai.Result.Ok -> featuredId = up.value.id
+                        is Ai.Result.Err -> mediaNotes.add("Featured image upload failed: ${up.message}")
+                    }
+                }
+            }
+            (existing?.mediaPaths ?: emptyList()).forEach { path ->
+                val f = java.io.File(path)
+                if (f.exists() && html.contains(path)) {
+                    val mime = if (f.extension.equals("jpg", true) || f.extension.equals("jpeg", true))
+                        "image/jpeg" else "image/png"
+                    when (val up = WordPress.uploadMedia(s, f.readBytes(), f.name, mime)) {
+                        is Ai.Result.Ok -> html = html.replace(path, up.value.sourceUrl)
+                        is Ai.Result.Err -> mediaNotes.add("Media upload failed (${f.name}): ${up.message}")
+                    }
+                }
+            }
+            // Any local refs that could not upload would break on the site — drop those img tags.
+            html = html.replace(Regex("<img src=\"/[^\"]*\"[^>]*/>"), "")
+            when (val r = WordPress.publish(s, title.ifBlank { "Untitled" }, html, wpStatus, featuredId)) {
                 is Ai.Result.Ok -> {
                     publishResult = "✓ ${if (wpStatus == "publish") "Published" else "Draft saved"} on ${s.name} " +
                         "(post #${r.value.id})" + if (r.value.link.isNotBlank()) "\n${r.value.link}" else ""
+                    if (mediaNotes.isNotEmpty())
+                        publishResult += "\n" + mediaNotes.joinToString("\n")
                     saveDraft(showToast = false)
                 }
-                is Ai.Result.Err -> publishResult = "✗ ${r.message}"
+                is Ai.Result.Err -> publishResult = "✗ ${r.message}" +
+                    if (mediaNotes.isNotEmpty()) "\n" + mediaNotes.joinToString("\n") else ""
             }
             publishing = false
         }
@@ -628,6 +1009,23 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                     templateId = t.id; update { it.copy(selectedTemplateId = t.id) }
                 }
                 Spacer(Modifier.height(10.dp))
+                if (!existing?.featuredImagePath.isNullOrBlank()) {
+                    AsyncImage(java.io.File(existing!!.featuredImagePath), "Featured image",
+                        Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(24.dp)),
+                        contentScale = ContentScale.Crop)
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (!existing?.mediaPaths.isNullOrEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        existing!!.mediaPaths.forEach { path ->
+                            AsyncImage(java.io.File(path), "Article media",
+                                Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)),
+                                contentScale = ContentScale.Crop)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 Field(title, { title = it }, "Headline")
                 Spacer(Modifier.height(10.dp))
                 Field(body, { body = it }, "Write here…", singleLine = false, minLines = 10)
@@ -636,7 +1034,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                     PillButton("Save draft", Modifier.weight(1f)) {
                         if (title.isBlank() && body.isBlank()) toast("Nothing to save yet") else saveDraft()
                     }
-                    PillButton(if (generating) "Generating…" else "✦ Generate with AI", Modifier.weight(1f), dark = false) {
+                    PillButton(if (generating) "Generating…" else "Generate with AI", Modifier.weight(1f), dark = false) {
                         if (!generating) {
                             if (title.isBlank()) toast("Add a headline/topic first")
                             else if (body.length > 400) confirmGenerate = true else generate()
@@ -646,7 +1044,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                 SectionLabel("Publish to website")
                 if (d.wpSites.isEmpty()) {
                     CardBox(Modifier.fillMaxWidth()) {
-                        Text("No WordPress website added yet", fontWeight = FontWeight.ExtraBold)
+                        Text("No WordPress website added yet", fontWeight = FontWeight.SemiBold)
                         Text("Settings → Website → WordPress → Add Website (Application Password). Then publish straight from here.",
                             color = Muted, fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
@@ -659,10 +1057,12 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                             onValueChange = {}, readOnly = true, label = { Text("Website") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = siteMenu) },
                             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(20.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Outline, unfocusedBorderColor = Outline,
-                                focusedContainerColor = Card, unfocusedContainerColor = Card))
+                                focusedBorderColor = Ink, unfocusedBorderColor = Color.Transparent,
+                                focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                                focusedLabelColor = Ink, unfocusedLabelColor = Muted,
+                                focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink))
                         ExposedDropdownMenu(expanded = siteMenu, onDismissRequest = { siteMenu = false }) {
                             d.wpSites.forEach { s ->
                                 DropdownMenuItem(text = { Text("${s.name} — ${s.url}") },
@@ -720,7 +1120,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
             title = { Text("Replace current text?") },
             text = { Text("AI generation with “${template.name}” will replace the article text in the editor. Save the draft first if you want to keep it.") },
             confirmButton = { TextButton(onClick = { confirmGenerate = false; generate() }) {
-                Text("Generate", color = Ink, fontWeight = FontWeight.ExtraBold) } },
+                Text("Generate", color = Ink, fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = { confirmGenerate = false }) { Text("Cancel", color = Muted) } })
     }
     if (confirmPublish) {
@@ -728,7 +1128,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
             title = { Text("Publish live?") },
             text = { Text("“$title” will go live on ${site?.name} (${site?.url}) immediately.") },
             confirmButton = { TextButton(onClick = { confirmPublish = false; publish() }) {
-                Text("Publish", color = Ink, fontWeight = FontWeight.ExtraBold) } },
+                Text("Publish", color = Ink, fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = { confirmPublish = false }) { Text("Cancel", color = Muted) } })
     }
 }
@@ -800,14 +1200,14 @@ fun TemplatesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text((if (t.id == d.selectedTemplateId) "★ " else "") + t.name,
-                                fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                            Text(t.name,
+                                fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(if (t.id == "expert") "Default · your official blog template"
                                  else "${t.text.length} characters",
                                 color = Muted, fontSize = 11.sp)
                         }
                         if (t.id == d.selectedTemplateId)
-                            Text("IN USE", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Green)
+                            Text("IN USE", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Green)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                         PillButton("Use", Modifier.weight(1f), dark = t.id != d.selectedTemplateId) {
@@ -822,7 +1222,7 @@ fun TemplatesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 }
             }
         }
-        PillButton("＋ Add new template", Modifier.fillMaxWidth()) { go(Sub.TemplateEdit(newId())) }
+        PillButton("+ Add new template", Modifier.fillMaxWidth()) { go(Sub.TemplateEdit(newId())) }
     }
 }
 
@@ -874,7 +1274,7 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
         SectionLabel("WordPress")
         if (d.wpSites.isEmpty()) {
             CardBox(Modifier.fillMaxWidth()) {
-                Text("No website added yet", fontWeight = FontWeight.ExtraBold)
+                Text("No website connected yet", fontWeight = FontWeight.SemiBold, color = Ink)
                 Text("Add your WordPress site with an Application Password, then publish articles straight from Content Studio.",
                     color = Muted, fontSize = 12.sp)
             }
@@ -883,7 +1283,14 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
         LazyColumn(Modifier.weight(1f)) {
             items(d.wpSites) { s ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                    Text("★ ${s.name}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                            color = Ink, modifier = Modifier.weight(1f))
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)) {
+                            Text("Connected", color = TrueBlack, fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold) }
+                    }
                     Text("${s.url}\nUser: ${s.username} · App password: ••••••••",
                         color = Muted, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
@@ -895,7 +1302,7 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
                 }
             }
         }
-        PillButton("＋ Add Website", Modifier.fillMaxWidth()) { go(Sub.WpEdit(null)) }
+        PillButton("+ Add Website", Modifier.fillMaxWidth()) { go(Sub.WpEdit(null)) }
     }
 }
 
@@ -929,7 +1336,7 @@ fun WpEditScreen(d: AppData, id: String?, update: ((AppData) -> AppData) -> Unit
         LazyColumn {
             item {
                 CardBox(Modifier.fillMaxWidth()) {
-                    Text("★ How to get an Application Password", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                    Text("How to get an Application Password", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text("1. Open your WordPress Dashboard\n" +
                         "2. Users → Profile\n" +
                         "3. Scroll to “Application Passwords”\n" +
@@ -990,17 +1397,16 @@ fun FashionScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
         CardBox(Modifier.fillMaxWidth()) {
             Text("Provider: FASHN AI (dedicated try-on)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(when {
-                d.backendUrl.isBlank() -> "Backend not connected yet — add your server URL in Workspace."
-                !hasKey -> "Backend set, but no FASHN API key saved yet (Workspace → AI providers)."
-                else -> "Ready: backend + key configured."
+                !hasKey -> "No FASHN API key saved yet (Workspace → AI providers)."
+                else -> "Key saved. Backend generation is not available yet — try-on switches on when the generation backend launches."
             }, color = Muted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(14.dp))
         PillButton("Generate try-on", Modifier.fillMaxWidth()) {
             when {
                 modelUri == null || garmentUri == null -> toast("Pick both a model and a garment photo first")
-                d.backendUrl.isBlank() || !hasKey -> toast("Generation needs your backend + FASHN key — no fake result shown")
-                else -> toast("Sending to your backend… (server endpoint goes live in Step 3)")
+                !hasKey -> toast("Add your FASHN key in Workspace → AI providers first")
+                else -> toast("Backend generation is not available yet — no fake result shown")
             }
         }
         if (modelUri != null || garmentUri != null) {
@@ -1019,8 +1425,8 @@ fun FashionScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
 
 @Composable
 fun ImageSlot(label: String, uri: String?, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.height(190.dp).clip(RoundedCornerShape(16.dp)).background(Card)
-        .border(1.dp, Hairline, RoundedCornerShape(16.dp)).clickable { onClick() },
+    Column(modifier.height(190.dp).clip(RoundedCornerShape(24.dp)).background(Soft)
+        .clickable { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         if (uri != null) AsyncImage(uri, label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else {
@@ -1043,24 +1449,205 @@ fun ImageStudioScreen(d: AppData, back: () -> Unit, toast: (String) -> Unit) {
         ImageSlot("Reference image (optional)", refUri, Modifier.fillMaxWidth().height(160.dp)) { pick() }
         Spacer(Modifier.height(14.dp))
         PillButton("Generate image", Modifier.fillMaxWidth()) {
-            toast(if (d.backendUrl.isBlank() || d.apiKeys.values.all { it.isBlank() })
-                "Needs backend + an AI provider key (Workspace) — no fake image shown"
-                else "Sending to your backend… (server endpoint goes live in Step 3)")
+            toast(if (d.apiKeys.values.all { it.isBlank() })
+                "Add an AI provider key in Workspace — no fake image shown"
+                else "Backend generation is not available yet — no fake image shown")
         }
     }
 }
 
 // ---------- Social composer ----------
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+val SOCIAL_PLATFORMS = listOf("Instagram", "Facebook", "TikTok", "YouTube",
+    "Threads", "LinkedIn", "Pinterest", "X")
+
+data class PlatformGuide(val platform: String, val account: String, val steps: List<String>,
+                         val gates: String, val media: String, val url: String)
+
+val PLATFORM_GUIDES = listOf(
+    PlatformGuide("Instagram", "Instagram Business or Creator (professional) account. Personal accounts cannot post by API.",
+        listOf("Go to developers.facebook.com and create a Meta app (type: Business).",
+            "Add the Instagram product and choose Instagram Login.",
+            "Add permissions: instagram_business_basic and instagram_business_content_publish.",
+            "Connect your Instagram professional account to the app as a tester/admin.",
+            "Posting flow: create a media container, then call media_publish."),
+        "Your own account works with Standard Access. Posting for other people needs Meta App Review + Business Verification (Advanced Access). Long-lived tokens last 60 days and must be refreshed.",
+        "Images must be JPEG, max 8 MB, aspect ratio 4:5 to 1.91:1, hosted on a public URL. Reels are video.",
+        "https://developers.facebook.com"),
+    PlatformGuide("Facebook", "A Facebook Page you admin (not a personal profile).",
+        listOf("Go to developers.facebook.com and create a Meta app (type: Business).",
+            "Add Facebook Login and the Pages API.",
+            "Add permissions: pages_manage_posts and pages_read_engagement.",
+            "Connect the Page and get a Page access token.",
+            "Post with POST /{page-id}/feed (or /photos, /videos for media)."),
+        "Your own Page works with Standard Access. Other people's Pages need Meta App Review + Business Verification.",
+        "Photos/videos are uploaded to the Page or linked from a public URL. Scheduled posts can use Facebook's own scheduling.",
+        "https://developers.facebook.com"),
+    PlatformGuide("TikTok", "A TikTok creator account (any account can become a creator account in TikTok settings).",
+        listOf("Go to developers.tiktok.com and register a developer app.",
+            "Add Login Kit and the Content Posting API products.",
+            "Request scopes: video.publish (Direct Post) and/or video.upload (send to inbox as draft).",
+            "Set your redirect URI and connect your TikTok account.",
+            "Build the posting screen exactly as TikTok's audit rules require (see below)."),
+        "Until TikTok audits your app, Direct Post is private only (SELF_ONLY), private accounts only, max 5 users per 24 hours. The audit checks your in-app posting screen: creator info shown, privacy dropdown with no default, interaction toggles off by default, commercial-content disclosure. Upload-to-inbox drafts work without the full audit.",
+        "Video (MP4/MOV) or photo posts. Direct Post needs the video on a verified public URL or direct file upload in chunks.",
+        "https://developers.tiktok.com"),
+    PlatformGuide("YouTube", "A YouTube channel owned by the Google account that connects.",
+        listOf("Go to console.cloud.google.com and create a project.",
+            "Enable YouTube Data API v3.",
+            "Create OAuth 2.0 credentials and add scope: youtube.upload.",
+            "Connect the channel owner's Google account (an API key cannot upload).",
+            "Upload with videos.insert; schedule with privacyStatus=private + publishAt."),
+        "Google OAuth verification is needed for public use. In Testing mode, refresh tokens expire every 7 days. Since Nov 2026 unverified projects are no longer locked to private uploads.",
+        "Default quota allows about 100 uploads per day. Video files upload directly (resumable upload).",
+        "https://console.cloud.google.com"),
+    PlatformGuide("Threads", "A Threads profile linked to your Instagram account.",
+        listOf("Go to developers.facebook.com and create a Meta app.",
+            "Add the Threads API product.",
+            "Add permissions: threads_basic and threads_content_publish.",
+            "Connect your Threads profile and get a long-lived token.",
+            "Create a container, then publish it (same pattern as Instagram)."),
+        "Your own profile works with Standard Access; other people's profiles need Meta App Review.",
+        "Text, image or video posts; media must be on a public URL.",
+        "https://developers.facebook.com"),
+    PlatformGuide("LinkedIn", "A LinkedIn profile, or a Company Page you admin for organization posting.",
+        listOf("Go to developer.linkedin.com and create an app linked to your Company Page.",
+            "Add Sign In with LinkedIn and Share on LinkedIn products.",
+            "Request scope w_member_social (personal) or w_organization_social (Page, needs approval).",
+            "Connect your account and post via the Posts API."),
+        "Personal posting is self-serve. Organization/Page posting needs LinkedIn partner approval.",
+        "Text, image and video posts; media is uploaded to LinkedIn first.",
+        "https://developer.linkedin.com"),
+    PlatformGuide("Pinterest", "A Pinterest business account.",
+        listOf("Go to developers.pinterest.com and create an app.",
+            "Request scopes: boards:read, boards:write, pins:read, pins:write.",
+            "Connect your business account with OAuth.",
+            "Create Pins on a board with the Pins API."),
+        "Trial access first; standard access needs Pinterest app review.",
+        "Pins need an image (or video) and a destination link; images can be uploaded or linked.",
+        "https://developers.pinterest.com"),
+    PlatformGuide("X", "An X account with a paid API plan (posting is not free).",
+        listOf("Go to developer.x.com and create a project + app.",
+            "Enable OAuth 2.0 with scopes tweet.write, media.write, users.read, offline.access.",
+            "Connect your X account.",
+            "Upload media first, then create the post with the media id."),
+        "X API posting requires a paid tier (Basic or higher). Free tier is very limited/write-only for your own account.",
+        "Images/GIF/video upload via media endpoint; note links in posts cost more on X pricing.",
+        "https://developer.x.com")
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ComposerScreen(d: AppData, postId: String?, update: ((AppData) -> AppData) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
+fun HowToConnectSection() {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf<String?>(null) }
+    SectionLabel("How to connect accounts")
+    Text("What each platform needs for direct API posting. Tap a platform to open its guide.",
+        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+    PLATFORM_GUIDES.forEach { g ->
+        val expanded = open == g.platform
+        CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { open = if (expanded) null else g.platform },
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(TrueBlack),
+                    contentAlignment = Alignment.Center) {
+                    Text(g.platform.take(1), color = Lime, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.width(12.dp))
+                Text(g.platform, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                    color = Ink, modifier = Modifier.weight(1f))
+                Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    if (expanded) "Collapse" else "Expand", tint = Muted)
+            }
+            AnimatedVisibility(expanded) {
+                Column(Modifier.padding(top = 12.dp)) {
+                    Text("Account needed", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
+                    Text(g.account, color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Steps", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
+                    g.steps.forEachIndexed { i, step ->
+                        Text("${i + 1}. $step", color = Muted, fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 3.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Review / audit", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
+                    Text(g.gates, color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Media rules", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
+                    Text(g.media, color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Now in DigiRoom: Add account + Post now via share / Schedule queue. " +
+                        "Direct API posting comes with the backend OAuth connect phase.",
+                        fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Ink)
+                    Spacer(Modifier.height(10.dp))
+                    PillButton("Open developer site", Modifier.fillMaxWidth(), dark = false) {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(g.url)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
+                   update: ((AppData) -> AppData) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
+    val context = LocalContext.current
     val existing = d.posts.firstOrNull { it.id == postId }
-    var caption by remember(postId) { mutableStateOf(existing?.caption ?: "") }
-    var platforms by remember(postId) { mutableStateOf(existing?.platforms?.toSet() ?: setOf("Instagram")) }
+    var caption by remember(postId, prefillCaption) {
+        mutableStateOf(existing?.caption ?: prefillCaption) }
+    var selectedAccounts by remember(postId) {
+        mutableStateOf(existing?.accountIds?.toSet() ?: emptySet()) }
+    var mediaUris by remember(postId) { mutableStateOf(existing?.mediaUris ?: emptyList()) }
     var whenMs by remember(postId) { mutableStateOf(existing?.epochMillis ?: (System.currentTimeMillis() + 3600_000)) }
+    var mode by remember { mutableStateOf("now") } // now | schedule
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
-    val all = listOf("Instagram", "Facebook", "Threads", "LinkedIn", "Pinterest", "TikTok", "YouTube", "X")
+    var addingAccount by remember { mutableStateOf(false) }
+    var newPlatform by remember { mutableStateOf("Instagram") }
+    var newHandle by remember { mutableStateOf("") }
+    var deleteAccount by remember { mutableStateOf<SocialAccount?>(null) }
+    var showHowTo by remember { mutableStateOf(false) }
+    val pickMedia = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { uri ->
+            runCatching { context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        mediaUris = (mediaUris + uris.map { it.toString() }).distinct()
+    }
+    val selected = d.socialAccounts.filter { it.id in selectedAccounts }
+    val platforms = selected.map { it.platform }.distinct()
+
+    fun savePost(status: String): Post {
+        val id = existing?.id ?: newId()
+        val post = Post(id, caption.trim(), platforms, d.activeBrandId, whenMs, status,
+            accountIds = selectedAccounts.toList(), mediaUris = mediaUris)
+        update { it.copy(posts = (listOf(post) + it.posts.filter { x -> x.id != id })
+            .sortedBy { x -> x.epochMillis }) }
+        return post
+    }
+    fun shareNow() {
+        val uris = mediaUris.map { Uri.parse(it) }
+        val intent = if (uris.isEmpty()) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, caption.trim()) }
+        } else if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = context.contentResolver.getType(uris[0]) ?: "image/*"
+                putExtra(Intent.EXTRA_STREAM, uris[0])
+                putExtra(Intent.EXTRA_TEXT, caption.trim())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "image/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                putExtra(Intent.EXTRA_TEXT, caption.trim())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        context.startActivity(Intent.createChooser(intent, "Post to…"))
+    }
+
     Screen("Social Composer", onBack = back) {
         LazyColumn {
             item {
@@ -1068,41 +1655,173 @@ fun ComposerScreen(d: AppData, postId: String?, update: ((AppData) -> AppData) -
                     Chip(d.activeBrand.name, true) {}
                     Chip("${d.publishingMode} mode", false) {}
                 }
-                Spacer(Modifier.height(12.dp))
-                Field(caption, { caption = it }, "Caption", singleLine = false, minLines = 4)
-                SectionLabel("Platforms")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    all.forEach { p -> Chip(p, p in platforms) {
-                        platforms = if (p in platforms) platforms - p else platforms + p } }
+                SectionLabel("Accounts")
+                if (d.socialAccounts.isEmpty()) {
+                    CardBox(Modifier.fillMaxWidth()) {
+                        Text("No accounts yet", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("Add your Instagram, Facebook, TikTok, YouTube and other accounts, " +
+                            "then post or schedule to them from here.",
+                            color = Muted, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                } else {
+                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        d.socialAccounts.forEach { acc ->
+                            val isSel = acc.id in selectedAccounts
+                            Column(
+                                Modifier.width(96.dp).clip(RoundedCornerShape(24.dp))
+                                    .background(if (isSel) Lime else Card)
+                                    .clickable { selectedAccounts =
+                                        if (isSel) selectedAccounts - acc.id else selectedAccounts + acc.id }
+                                    .padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(44.dp).clip(CircleShape).background(TrueBlack),
+                                    contentAlignment = Alignment.Center) {
+                                    Text(acc.platform.take(1), color = Lime,
+                                        fontWeight = FontWeight.SemiBold) }
+                                Spacer(Modifier.height(6.dp))
+                                Text(acc.handle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    color = if (isSel) TrueBlack else Ink, maxLines = 1)
+                                Text(acc.platform, fontSize = 10.sp,
+                                    color = if (isSel) TrueBlack else Muted, maxLines = 1)
+                                Text("Manual share", fontSize = 9.sp,
+                                    color = if (isSel) TrueBlack else Muted)
+                                IconButton(onClick = { deleteAccount = acc },
+                                    modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Filled.Close, "Remove account",
+                                        tint = if (isSel) TrueBlack else Muted,
+                                        modifier = Modifier.size(16.dp)) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Tap accounts to choose where this post goes. “Manual share” = post now " +
+                        "opens the platform app via share; direct API posting arrives with account connection.",
+                        color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
                 }
+                PillButton("+ Add account", Modifier.fillMaxWidth(), dark = false) {
+                    addingAccount = !addingAccount }
+                AnimatedVisibility(addingAccount) {
+                    CardBox(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("Add account", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SOCIAL_PLATFORMS.forEach { p ->
+                                Chip(p, newPlatform == p) { newPlatform = p } }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Field(newHandle, { newHandle = it }, "Handle / page name (e.g. @yourbrand)")
+                        PLATFORM_GUIDES.firstOrNull { it.platform == newPlatform }?.let { g ->
+                            Text(g.account, color = Muted, fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 8.dp)) }
+                        Spacer(Modifier.height(10.dp))
+                        PillButton("Save account", Modifier.fillMaxWidth()) {
+                            if (newHandle.isBlank()) { toast("Enter the handle / page name"); return@PillButton }
+                            val acc = SocialAccount(newId(), newPlatform, newHandle.trim(),
+                                d.activeBrandId, System.currentTimeMillis())
+                            update { it.copy(socialAccounts = it.socialAccounts + acc) }
+                            selectedAccounts = selectedAccounts + acc.id
+                            newHandle = ""; addingAccount = false
+                            toast("$newPlatform account added")
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = { showHowTo = !showHowTo }) {
+                    Text(if (showHowTo) "Hide how-to guides" else "How to connect accounts",
+                        color = Ink, fontWeight = FontWeight.SemiBold) }
+                AnimatedVisibility(showHowTo) { Column { HowToConnectSection() } }
+
+                SectionLabel("Caption")
+                Field(caption, { caption = it }, "Caption", singleLine = false, minLines = 4)
                 if ("X" in platforms && caption.contains("http"))
                     Text("Heads-up: X charges more for posts containing a link.", color = Muted,
                         fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                SectionLabel("Schedule")
-                CardBox(Modifier.fillMaxWidth()) {
-                    Text(fmtDateTime(whenMs), fontWeight = FontWeight.SemiBold)
-                    Text("Your phone timezone. Stored in UTC for the server scheduler.", color = Muted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
-                        PillButton("Date", Modifier.weight(1f), dark = false) { showDate = true }
-                        PillButton("Time", Modifier.weight(1f), dark = false) { showTime = true }
+
+                SectionLabel("Media")
+                if (mediaUris.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        mediaUris.forEach { uri ->
+                            Box {
+                                AsyncImage(Uri.parse(uri), "Post media",
+                                    Modifier.size(84.dp).clip(RoundedCornerShape(18.dp)),
+                                    contentScale = ContentScale.Crop)
+                                IconButton(onClick = { mediaUris = mediaUris - uri },
+                                    modifier = Modifier.align(Alignment.TopEnd).size(28.dp)
+                                        .clip(CircleShape).background(TrueBlack)) {
+                                    Icon(Icons.Filled.Close, "Remove media", tint = Lime,
+                                        modifier = Modifier.size(15.dp)) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                PillButton("Add photos / video", Modifier.fillMaxWidth(), dark = false) {
+                    pickMedia.launch(arrayOf("image/*", "video/*")) }
+
+                SectionLabel("When")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Post now", mode == "now") { mode = "now" }
+                    Chip("Schedule", mode == "schedule") { mode = "schedule" }
+                }
+                if (mode == "schedule") {
+                    Spacer(Modifier.height(10.dp))
+                    CardBox(Modifier.fillMaxWidth()) {
+                        Text(fmtDateTime(whenMs), fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("Your phone timezone. Stored in UTC for the server scheduler.",
+                            color = Muted, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 10.dp)) {
+                            PillButton("Date", Modifier.weight(1f), dark = false) { showDate = true }
+                            PillButton("Time", Modifier.weight(1f), dark = false) { showTime = true }
+                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                PillButton(if (d.publishingMode == "Approval") "Send for approval" else "Add to calendar queue",
-                    Modifier.fillMaxWidth()) {
-                    if (caption.isBlank()) { toast("Write a caption first"); return@PillButton }
-                    if (platforms.isEmpty()) { toast("Pick at least one platform"); return@PillButton }
-                    val id = existing?.id ?: newId()
-                    val status = if (d.publishingMode == "Approval") "Needs approval" else "Scheduled"
-                    val post = Post(id, caption.trim(), platforms.toList(), d.activeBrandId, whenMs, status)
-                    update { it.copy(posts = (listOf(post) + it.posts.filter { x -> x.id != id }).sortedBy { x -> x.epochMillis }) }
-                    toast(if (status == "Needs approval") "Sent to Approvals" else "Scheduled in Calendar")
-                    back()
+                val approval = d.publishingMode == "Approval"
+                PillButton(when {
+                    approval -> "Send for approval"
+                    mode == "now" -> "Post now"
+                    else -> "Schedule post"
+                }, Modifier.fillMaxWidth()) {
+                    when {
+                        caption.isBlank() -> toast("Write a caption first")
+                        selectedAccounts.isEmpty() ->
+                            toast("Add and select at least one account")
+                        approval -> {
+                            savePost("Needs approval"); toast("Sent to Approvals"); back() }
+                        mode == "now" -> {
+                            savePost("Ready to post")
+                            toast("Saved as Ready to post. Direct API posting arrives with " +
+                                "account connection — share into the platform app now.")
+                            shareNow() }
+                        else -> {
+                            savePost("Scheduled"); toast("Scheduled in Calendar"); back() }
+                    }
                 }
-                Text("Actual publishing needs connected platform accounts + platform approvals (Meta/TikTok/LinkedIn reviews). The queue, schedule and approvals work now.",
+                Text("Post now opens the Android share sheet so you can publish into Instagram / " +
+                    "Facebook / TikTok / YouTube immediately. Scheduled posts wait in Calendar. " +
+                    "Direct API posting needs the backend OAuth connect phase (see How to connect).",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             }
         }
+    }
+    deleteAccount?.let { acc ->
+        AlertDialog(onDismissRequest = { deleteAccount = null },
+            title = { Text("Remove account?") },
+            text = { Text("${acc.platform} ${acc.handle} will be removed from DigiRoom. " +
+                "Your real ${acc.platform} account is not affected.") },
+            confirmButton = { TextButton(onClick = {
+                update { it.copy(socialAccounts = it.socialAccounts.filter { x -> x.id != acc.id }) }
+                selectedAccounts = selectedAccounts - acc.id
+                deleteAccount = null; toast("Account removed")
+            }) { Text("Remove", color = Ink, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { deleteAccount = null }) {
+                Text("Cancel", color = Muted) } })
     }
     if (showDate) {
         val state = rememberDatePickerState(initialSelectedDateMillis = whenMs)
@@ -1110,8 +1829,8 @@ fun ComposerScreen(d: AppData, postId: String?, update: ((AppData) -> AppData) -
             TextButton(onClick = {
                 state.selectedDateMillis?.let { sel ->
                     val c = Calendar.getInstance().apply { timeInMillis = whenMs }
-                    val s = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
-                    c.set(s.get(Calendar.YEAR), s.get(Calendar.MONTH), s.get(Calendar.DAY_OF_MONTH))
+                    val s2 = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
+                    c.set(s2.get(Calendar.YEAR), s2.get(Calendar.MONTH), s2.get(Calendar.DAY_OF_MONTH))
                     whenMs = c.timeInMillis
                 }; showDate = false
             }) { Text("OK", color = Ink) }
@@ -1134,7 +1853,7 @@ fun ComposerScreen(d: AppData, postId: String?, update: ((AppData) -> AppData) -
 @Composable
 fun CalendarScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit) {
     Screen("Calendar") {
-        PillButton("＋ New scheduled post", Modifier.fillMaxWidth()) { go(Sub.Composer(null)) }
+        PillButton("+ New scheduled post", Modifier.fillMaxWidth()) { go(Sub.Composer(null)) }
         Spacer(Modifier.height(8.dp))
         if (d.posts.isEmpty()) {
             Spacer(Modifier.height(40.dp))
@@ -1158,8 +1877,13 @@ fun PostRow(d: AppData, p: Post, update: ((AppData) -> AppData) -> Unit, go: (Su
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(p.caption, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2)
-                Text("${p.platforms.joinToString(", ")} · ${fmtDateTime(p.epochMillis)} · " +
-                    (d.brands.firstOrNull { it.id == p.brandId }?.name ?: ""), color = Muted, fontSize = 11.sp)
+                val accs = d.socialAccounts.filter { it.id in p.accountIds }
+                Text((if (accs.isNotEmpty()) accs.joinToString(", ") { "${it.platform} ${it.handle}" }
+                      else p.platforms.joinToString(", ")) +
+                    " · ${fmtDateTime(p.epochMillis)} · " +
+                    (d.brands.firstOrNull { it.id == p.brandId }?.name ?: "") +
+                    (if (p.mediaUris.isNotEmpty()) " · ${p.mediaUris.size} media" else ""),
+                    color = Muted, fontSize = 11.sp)
             }
             Text(p.status, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 color = if (p.status == "Scheduled") Green else Green)
@@ -1208,9 +1932,9 @@ fun SeoScreen(d: AppData, back: () -> Unit) {
             SectionLabel("Sample data — not your real numbers")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CardBox(Modifier.weight(1f)) { Text("CLICKS · SAMPLE", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
-                    Text("1,284", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold) }
+                    Text("1,284", fontSize = 24.sp, fontWeight = FontWeight.SemiBold) }
                 CardBox(Modifier.weight(1f)) { Text("AVG POSITION · SAMPLE", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
-                    Text("14.6", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold) }
+                    Text("14.6", fontSize = 24.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
@@ -1233,7 +1957,7 @@ fun AnalyticsScreen(d: AppData, back: () -> Unit) {
             SectionLabel("Sample data — not your real numbers")
             CardBox(Modifier.fillMaxWidth()) {
                 Text("TOTAL REACH · SAMPLE", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
-                Text("48,210", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text("48,210", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                 Text("Instagram 31k · Facebook 12k · WordPress 5k (sample)", color = Muted, fontSize = 12.sp)
             }
         }
@@ -1281,7 +2005,7 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
             }
             item {
                 Spacer(Modifier.height(6.dp))
-                PillButton("＋ Add brand", Modifier.fillMaxWidth()) {
+                PillButton("+ Add brand", Modifier.fillMaxWidth()) {
                     editId = null; name = ""; website = ""; color = "#506930"; showAdd = true }
                 Text("Each brand stays isolated: its own accounts, rules, assets and permissions.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
@@ -1302,7 +2026,7 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
                         colors.forEach { c ->
                             Box(Modifier.size(34.dp).clip(CircleShape)
                                 .background(Color(android.graphics.Color.parseColor(c)))
-                                .border(if (color == c) 3.dp else 1.dp, if (color == c) Ink else Hairline, CircleShape)
+                                .border(if (color == c) 3.dp else 0.dp, if (color == c) Lime else Color.Transparent, CircleShape)
                                 .clickable { color = c })
                         }
                     }
@@ -1379,7 +2103,7 @@ fun AssetsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (Str
         toast("Added to Assets")
     }
     Screen("Asset Library") {
-        PillButton("＋ Add image", Modifier.fillMaxWidth()) { pick() }
+        PillButton("+ Add image", Modifier.fillMaxWidth()) { pick() }
         Spacer(Modifier.height(12.dp))
         if (d.assets.isEmpty()) {
             Text("No assets yet.", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -1388,17 +2112,16 @@ fun AssetsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (Str
             LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(d.assets) { a ->
-                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Card)
-                        .border(1.dp, Hairline, RoundedCornerShape(14.dp))) {
+                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Soft)) {
                         AsyncImage(a.uri, a.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         IconButton(onClick = { update { it.copy(assets = it.assets.filter { x -> x.id != a.id }) } },
                             modifier = Modifier.align(Alignment.TopEnd).size(30.dp)) {
                             Icon(Icons.Filled.Close, "Remove", tint = Color.White,
-                                modifier = Modifier.background(Ink.copy(alpha = 0.55f), CircleShape).padding(3.dp))
+                                modifier = Modifier.background(TrueBlack.copy(alpha = 0.55f), CircleShape).padding(3.dp))
                         }
                         Text(a.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
                             modifier = Modifier.align(Alignment.BottomStart)
-                                .background(Ink.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                                .background(TrueBlack.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                 }
             }
@@ -1407,6 +2130,137 @@ fun AssetsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (Str
 }
 
 // ---------- Hashtag Generator ----------
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit,
+                     back: () -> Unit, toast: (String) -> Unit, goTab: (Tab) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var topic by remember { mutableStateOf("") }
+    var platform by remember { mutableStateOf("Instagram") }
+    var tone by remember { mutableStateOf("Fun") }
+    var includeHashtags by remember { mutableStateOf(true) }
+    var results by remember { mutableStateOf<List<String>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    val provider = d.defaultTextProvider
+    val hasKey = !d.apiKeys[provider].isNullOrBlank()
+    val hasModel = !d.selectedModels[provider].isNullOrBlank()
+
+    fun saveCaption(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        update { data ->
+            if (data.savedCaptions.any { it.text.trim() == clean }) data
+            else data.copy(savedCaptions = listOf(SavedCaption(newId(), clean, platform, tone,
+                data.activeBrandId, System.currentTimeMillis())) + data.savedCaptions)
+        }
+    }
+
+    Screen("Caption Generator", onBack = back) {
+        LazyColumn {
+            item {
+                Field(topic, { topic = it }, "What is this post about?", singleLine = false, minLines = 2)
+                SectionLabel("Platform")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (SOCIAL_PLATFORMS + "General").forEach { p ->
+                        Chip(p, platform == p) { platform = p } }
+                }
+                SectionLabel("Tone")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Fun", "Professional", "Sales", "Educational", "Story").forEach { t ->
+                        Chip(t, tone == t) { tone = t } }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Include hashtags", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        color = Ink, modifier = Modifier.weight(1f))
+                    Switch(includeHashtags, { includeHashtags = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = TrueBlack, checkedTrackColor = Lime,
+                            uncheckedThumbColor = Muted, uncheckedTrackColor = Soft,
+                            uncheckedBorderColor = Hairline))
+                }
+                Spacer(Modifier.height(14.dp))
+                if (!hasKey || !hasModel) {
+                    CardBox(Modifier.fillMaxWidth()) {
+                        Text("AI not connected yet", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("Add your $provider API key and pick a model in Workspace → AI providers, " +
+                            "then come back here.", color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(10.dp))
+                        PillButton("Go to Workspace", Modifier.fillMaxWidth()) { goTab(Tab.Workspace) }
+                    }
+                } else {
+                    PillButton(if (busy) "Generating…" else "Generate 6 captions",
+                        Modifier.fillMaxWidth()) {
+                        if (busy) return@PillButton
+                        if (topic.isBlank()) { toast("Say what the post is about first"); return@PillButton }
+                        busy = true
+                        scope.launch {
+                            when (val r = Ai.generateText(provider, d.apiKeys[provider] ?: "",
+                                    d.selectedModels[provider] ?: "",
+                                    Ai.captionPrompt(topic.trim(), platform, tone, includeHashtags))) {
+                                is Ai.Result.Ok -> {
+                                    results = parseCaptionVariations(r.value)
+                                    if (results.isEmpty()) toast("AI reply could not be read — try again")
+                                }
+                                is Ai.Result.Err -> toast(r.message)
+                            }
+                            busy = false
+                        }
+                    }
+                }
+                if (results.isNotEmpty()) SectionLabel("Captions — copying saves automatically")
+            }
+            items(results) { cap ->
+                CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text(cap, fontSize = 14.sp, color = Ink)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("Copy", Modifier.weight(1f)) {
+                            clipboard.setText(AnnotatedString(cap))
+                            saveCaption(cap)
+                            toast("Copied & saved")
+                        }
+                        PillButton("Save", Modifier.weight(1f), dark = false) {
+                            saveCaption(cap); toast("Saved to Saved captions")
+                        }
+                    }
+                }
+            }
+            item { SectionLabel("Saved captions") }
+            if (d.savedCaptions.isEmpty()) {
+                item {
+                    Text("No saved captions yet. Generate captions above — every caption you " +
+                        "copy is saved here automatically for later use.",
+                        color = Muted, fontSize = 12.sp)
+                }
+            }
+            items(d.savedCaptions.sortedByDescending { it.createdAt }) { cap ->
+                CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text(cap.text, fontSize = 14.sp, color = Ink)
+                    Spacer(Modifier.height(6.dp))
+                    Text("${cap.platform} · ${cap.tone} · ${fmtDateTime(cap.createdAt)}",
+                        color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("Copy", Modifier.weight(1f), dark = false) {
+                            clipboard.setText(AnnotatedString(cap.text)); toast("Copied") }
+                        PillButton("Use in Composer", Modifier.weight(1f)) {
+                            go(Sub.Composer(null, cap.text)) }
+                        IconButton(onClick = {
+                            update { it.copy(savedCaptions =
+                                it.savedCaptions.filter { x -> x.id != cap.id }) }
+                            toast("Deleted")
+                        }) { Icon(Icons.Filled.Delete, "Delete caption", tint = Muted) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun HashtagScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
@@ -1486,7 +2340,7 @@ fun HashtagScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit, toast: 
                 val line = tags.joinToString(" ")
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(Yellow).border(2.dp, Color.Black, CircleShape), Alignment.Center) {
+                        Box(Modifier.size(32.dp).clip(CircleShape).background(Lime), Alignment.Center) {
                             Text("${i + 1}", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                         Spacer(Modifier.width(10.dp))
                         Text(line, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
@@ -1512,8 +2366,8 @@ fun HashtagScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit, toast: 
 @Composable
 fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit,
                     updateStatus: String? = null, onCheckUpdate: () -> Unit = {}) {
-    var backend by remember(d.backendUrl) { mutableStateOf(d.backendUrl) }
     val providers = listOf("Google Gemini", "OpenAI", "FASHN AI", "Replicate")
+    var expandedProvider by remember { mutableStateOf<String?>(null) }
     Screen("Workspace") {
         LazyColumn {
             item {
@@ -1533,30 +2387,6 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 }
                 Text("Dark mode applies instantly across the whole app.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                SectionLabel("App updates")
-                var repoField by remember(d.githubRepo) { mutableStateOf(d.githubRepo) }
-                Text("Current version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Field(repoField, { repoField = it }, "GitHub repo (owner/name)")
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("Save repo", Modifier.weight(1f), dark = false) {
-                        update { it.copy(githubRepo = repoField.trim().trim('/').removePrefix("https://github.com/")) }; toast("GitHub repo saved")
-                    }
-                    PillButton("Check for updates", Modifier.weight(1f)) { onCheckUpdate() }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                    Text("Auto-check on app launch", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f))
-                    Switch(checked = d.autoUpdateCheck,
-                        onCheckedChange = { v -> update { it.copy(autoUpdateCheck = v) } })
-                }
-                updateStatus?.let { st ->
-                    Text(st, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                }
-                Text("The app checks GitHub Releases automatically on launch. When a newer release is published, it shows the feature list, downloads the APK, and opens the installer — updates install over the old app, no uninstall, no data loss.",
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 SectionLabel("Publishing mode")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Manual", "Approval", "Automatic").forEach { m ->
@@ -1573,22 +2403,38 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 }
                 Text("Used by Hashtag Generator and other AI text tools, with the model you select below.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                SectionLabel("Backend")
-                Field(backend, { backend = it }, "Backend URL, e.g. https://api.yourdomain.com")
-                Spacer(Modifier.height(8.dp))
-                PillButton("Save backend URL", Modifier.fillMaxWidth(), dark = false) {
-                    update { it.copy(backendUrl = backend.trim()) }; toast("Backend URL saved")
-                }
                 SectionLabel("AI providers (your own keys)")
-                Text("Paste a key → Save → Test API → Load models → select your model.",
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+                Text("Tap a provider to open it. Paste a key → Save key → pick a model; it closes by itself.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
             }
-            items(providers) { p -> ProviderCard(p, d, update, toast) }
+            items(providers) { p ->
+                ProviderCard(p, d, update, toast,
+                    expanded = expandedProvider == p,
+                    onToggle = { expandedProvider = if (expandedProvider == p) null else p },
+                    onCollapse = { if (expandedProvider == p) expandedProvider = null })
+            }
             item {
                 Text("Keys are stored only on this phone in this build (app-private storage), are sent only to the provider's official API, and are never shown again in full or logged. Before public release they move to encrypted storage + your backend vault. Never share a key in chat.",
                     color = Muted, fontSize = 12.sp)
+                SectionLabel("App updates")
+                Text("Current version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
+                Spacer(Modifier.height(10.dp))
+                PillButton("Check for updates", Modifier.fillMaxWidth()) { onCheckUpdate() }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    Text("Auto-check on app launch", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = Ink, modifier = Modifier.weight(1f))
+                    Switch(checked = d.autoUpdateCheck,
+                        onCheckedChange = { v -> update { it.copy(autoUpdateCheck = v) } })
+                }
+                updateStatus?.let { st ->
+                    Text(st, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+                Text("The app checks GitHub Releases automatically on launch. When a newer release is published, it shows the feature list, downloads the APK, and opens the installer — updates install over the old app, no uninstall, no data loss.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
                 Text("DigitalRoom ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -1596,7 +2442,8 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit) {
+fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit,
+                 expanded: Boolean, onToggle: () -> Unit, onCollapse: () -> Unit) {
     val scope = rememberCoroutineScope()
     var key by remember(provider) { mutableStateOf(d.apiKeys[provider] ?: "") }
     var status by remember(provider) { mutableStateOf<String?>(null) }
@@ -1606,102 +2453,166 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
     var menuOpen by remember(provider) { mutableStateOf(false) }
     var manualModel by remember(provider) { mutableStateOf(d.selectedModels[provider] ?: "") }
     val selectedModel = d.selectedModels[provider] ?: ""
+    val savedKey = d.apiKeys[provider] ?: ""
+    val connected = savedKey.isNotBlank()
     val canList = provider != "FASHN AI"
 
     fun saveKey() { update { it.copy(apiKeys = it.apiKeys + (provider to key.trim())) } }
-    fun testOrLoad(load: Boolean) {
-        if (key.isBlank()) { status = "Paste your $provider API key first."; statusOk = false; return }
-        saveKey()
-        busy = if (load) "load" else "test"; status = null
+    fun loadModels(openMenu: Boolean, afterSave: Boolean = false) {
+        busy = "load"
         scope.launch {
             when (val r = Ai.loadModels(provider, key)) {
                 is Ai.Result.Ok -> {
                     models = r.value
                     statusOk = true
-                    status = if (load) "Loaded ${r.value.size} models — select one below."
-                             else "✓ API key works. ${r.value.size} models available."
-                    if (load && r.value.isNotEmpty()) menuOpen = true
+                    status = (if (afterSave) "✓ Key saved. " else "") +
+                        "Showing latest ${r.value.size} models — select one below."
+                    if (openMenu && r.value.isNotEmpty()) menuOpen = true
+                }
+                is Ai.Result.Err -> {
+                    statusOk = false
+                    status = (if (afterSave) "✓ Key saved, but models could not load: " else "") + r.message
+                }
+            }
+            busy = null
+        }
+    }
+    fun saveKeyFlow() {
+        if (key.isBlank()) { status = "Paste your $provider API key first."; statusOk = false; return }
+        saveKey()
+        status = "✓ Key saved"; statusOk = true
+        toast("$provider key saved")
+        if (!canList) onCollapse() else loadModels(openMenu = true, afterSave = true)
+    }
+    fun testApi() {
+        if (key.isBlank()) { status = "Paste your $provider API key first."; statusOk = false; return }
+        saveKey()
+        busy = "test"; status = null
+        scope.launch {
+            when (val r = Ai.loadModels(provider, key)) {
+                is Ai.Result.Ok -> {
+                    models = r.value; statusOk = true
+                    status = "✓ API key works. Showing latest ${r.value.size} models."
                 }
                 is Ai.Result.Err -> { statusOk = false; status = r.message }
             }
             busy = null
         }
     }
+    fun chooseModel(m: String) {
+        update { it.copy(selectedModels = it.selectedModels + (provider to m)) }
+        manualModel = m; menuOpen = false
+        toast("$provider model: $m")
+        onCollapse()
+    }
 
-    CardBox(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(provider, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            if (provider == d.defaultTextProvider)
-                Text("DEFAULT TEXT", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Green)
-        }
-        Spacer(Modifier.height(10.dp))
-        Field(key, { key = it }, "$provider API key", password = true)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (key.isBlank()) "Not connected" else "Key saved on this phone",
-                color = if (key.isBlank()) Muted else Green, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { saveKey(); toast("$provider key saved") }) {
-                Text("Save key", color = Ink, fontWeight = FontWeight.Bold) }
-        }
-        if (canList) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(if (busy == "test") "Testing…" else "Test API", Modifier.weight(1f), dark = false) {
-                    if (busy == null) testOrLoad(load = false) }
-                PillButton(if (busy == "load") "Loading…" else "Load models", Modifier.weight(1f)) {
-                    if (busy == null) testOrLoad(load = true) }
-            }
-        } else {
-            Text("FASHN has no zero-cost test endpoint — your key is verified at first try-on generation. " +
-                "Model selection for FASHN arrives with the backend.",
-                color = Muted, fontSize = 11.sp)
-        }
-        status?.let { st ->
-            Spacer(Modifier.height(8.dp))
-            Text(st, color = if (statusOk) Green else Ink, fontSize = 12.sp,
-                fontWeight = FontWeight.Medium)
-        }
-        if (canList) {
-            Spacer(Modifier.height(12.dp))
-            Text("Selected model", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Muted)
-            Spacer(Modifier.height(6.dp))
-            ExposedDropdownMenuBox(expanded = menuOpen, onExpandedChange = { menuOpen = it }) {
-                OutlinedTextField(
-                    value = selectedModel.ifBlank { "No model selected" },
-                    onValueChange = {}, readOnly = true,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuOpen) },
-                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Ink, unfocusedBorderColor = Hairline,
-                        focusedContainerColor = Card, unfocusedContainerColor = Card)
-                )
-                ExposedDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (models.isEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("Tap “Load models” first") },
-                            onClick = { menuOpen = false })
-                    }
-                    models.forEach { m ->
-                        DropdownMenuItem(
-                            text = { Text(m, fontWeight = if (m == selectedModel) FontWeight.Bold else FontWeight.Normal) },
-                            onClick = {
-                                update { it.copy(selectedModels = it.selectedModels + (provider to m)) }
-                                manualModel = m; menuOpen = false
-                                toast("$provider model: $m")
-                            })
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).animateContentSize()
+        .clip(RoundedCornerShape(26.dp)).background(Card)) {
+        Row(Modifier.fillMaxWidth().clickable { onToggle() }.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(provider, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
+                    if (provider == d.defaultTextProvider) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Text("DEFAULT TEXT", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack) }
                     }
                 }
+                Text(selectedModel.ifBlank { "No model selected" },
+                    color = Muted, fontSize = 12.sp, maxLines = 1,
+                    modifier = Modifier.padding(top = 3.dp))
             }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    Field(manualModel, { manualModel = it }, "Or type model name manually")
+            Box(Modifier.clip(RoundedCornerShape(50))
+                .background(if (connected) Lime else Soft)
+                .padding(horizontal = 10.dp, vertical = 5.dp)) {
+                Text(if (connected) "Connected" else "Not connected",
+                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (connected) TrueBlack else Muted) }
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Soft), Alignment.Center) {
+                Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    if (expanded) "Collapse $provider" else "Expand $provider",
+                    tint = Muted, modifier = Modifier.size(19.dp)) }
+        }
+        if (expanded) {
+            Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
+                Field(key, { key = it }, "$provider API key", password = true)
+                Text(when {
+                        connected && key.trim() == savedKey -> "✓ Key saved on this phone"
+                        connected -> "Key saved — you have unsaved changes"
+                        else -> "Not connected — paste your key and tap Save key"
+                    },
+                    color = if (connected && key.trim() == savedKey) Green else Muted,
+                    fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Save key", Modifier.weight(1f)) { if (busy == null) saveKeyFlow() }
+                    if (canList) PillButton(if (busy == "test") "Testing…" else "Test API",
+                        Modifier.weight(1f), dark = false) { if (busy == null) testApi() }
                 }
-                TextButton(onClick = {
-                    if (manualModel.isBlank()) { toast("Type a model name first"); return@TextButton }
-                    saveKey()
-                    update { it.copy(selectedModels = it.selectedModels + (provider to manualModel.trim())) }
-                    toast("$provider model saved: ${manualModel.trim()}")
-                }) { Text("Use", color = Ink, fontWeight = FontWeight.Bold) }
+                if (canList) {
+                    Spacer(Modifier.height(8.dp))
+                    PillButton(if (busy == "load") "Loading models…" else "Load models",
+                        Modifier.fillMaxWidth(), dark = false) {
+                        if (busy == null) {
+                            if (key.isBlank()) { status = "Paste your $provider API key first."; statusOk = false }
+                            else { saveKey(); loadModels(openMenu = true) }
+                        }
+                    }
+                } else {
+                    Text("FASHN has no zero-cost test endpoint — your key is verified at first try-on generation. " +
+                        "Model selection for FASHN arrives with the backend.",
+                        color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                }
+                status?.let { st ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(st, color = if (statusOk) Green else Ink, fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium)
+                }
+                if (canList) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Selected model", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Muted)
+                    Spacer(Modifier.height(6.dp))
+                    ExposedDropdownMenuBox(expanded = menuOpen, onExpandedChange = { menuOpen = it }) {
+                        OutlinedTextField(
+                            value = selectedModel.ifBlank { "No model selected" },
+                            onValueChange = {}, readOnly = true,
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuOpen) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Ink, unfocusedBorderColor = Color.Transparent,
+                                focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                                focusedLabelColor = Ink, unfocusedLabelColor = Muted,
+                                focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink)
+                        )
+                        ExposedDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (models.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Tap “Load models” first") },
+                                    onClick = { menuOpen = false })
+                            }
+                            models.forEach { m ->
+                                DropdownMenuItem(
+                                    text = { Text(m, fontWeight = if (m == selectedModel) FontWeight.SemiBold else FontWeight.Normal) },
+                                    onClick = { chooseModel(m) })
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            Field(manualModel, { manualModel = it }, "Or type model name manually")
+                        }
+                        TextButton(onClick = {
+                            if (manualModel.isBlank()) { toast("Type a model name first"); return@TextButton }
+                            saveKey()
+                            chooseModel(manualModel.trim())
+                        }) { Text("Use", color = Ink, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
             }
         }
     }

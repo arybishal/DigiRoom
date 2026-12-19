@@ -102,7 +102,7 @@ object Ai {
                             (0 until methods.length()).any { methods.optString(it) == "generateContent" }
                         if (canGenerate) names.add(m.optString("name").removePrefix("models/"))
                     }
-                    Result.Ok(names.filter { it.isNotBlank() }.sorted())
+                    Result.Ok(curateGeminiModels(names.filter { it.isNotBlank() }))
                 }
                 "OpenAI" -> {
                     val r = http(
@@ -118,7 +118,7 @@ object Ai {
                             listOf("audio", "realtime", "image", "tts", "whisper", "embedding",
                                 "moderation", "transcribe", "search").none { id.contains(it) }
                     }
-                    Result.Ok(chat.ifEmpty { ids }.sorted())
+                    Result.Ok(curateOpenAiModels(chat.ifEmpty { ids }))
                 }
                 "Replicate" -> {
                     val r = http(
@@ -131,12 +131,63 @@ object Ai {
                         val m = results.getJSONObject(it)
                         "${m.optString("owner")}/${m.optString("name")}"
                     }
-                    Result.Ok(names.filter { it.length > 1 }.sorted())
+                    Result.Ok(names.filter { it.length > 1 }.take(8)) // API order, latest first
                 }
                 else -> Result.Err("Model listing is not available for $provider yet. " +
                     "Your key is checked when you generate.")
             }
         }
+    }
+
+    // ---------- Latest-model curation (max 8, newest first) ----------
+
+    /** Gemini: version descending (3 > 2.5 > 2.0), stable before preview/exp. */
+    internal fun curateGeminiModels(names: List<String>): List<String> {
+        fun version(name: String): Pair<Int, Int> {
+            val m = Regex("""gemini-(\d+)(?:\.(\d+))?""").find(name) ?: return 0 to 0
+            return (m.groupValues[1].toIntOrNull() ?: 0) to (m.groupValues[2].toIntOrNull() ?: 0)
+        }
+        fun unstable(name: String) =
+            if (listOf("preview", "exp", "experimental").any { name.contains(it) }) 1 else 0
+        fun tier(name: String) = when {
+            name.contains("flash-lite") -> 2
+            name.contains("flash") -> 1
+            name.contains("pro") -> 0
+            else -> 3
+        }
+        return names.distinct().sortedWith(
+            compareByDescending<String> { version(it).first }
+                .thenByDescending { version(it).second }
+                .thenBy { unstable(it) }
+                .thenBy { tier(it) }
+                .thenBy { it.length }
+        ).take(8)
+    }
+
+    /** OpenAI: gpt-5 > 4.1 > 4o > 4; o-series near the top; aliases before dated snapshots. */
+    internal fun curateOpenAiModels(ids: List<String>): List<String> {
+        fun version(id: String): Double {
+            Regex("""^o(\d+)""").find(id)?.let {
+                return 4.5 + (it.groupValues[1].toIntOrNull() ?: 0) * 0.1
+            }
+            val m = Regex("""gpt-(\d+)(?:\.(\d+))?(o)?""").find(id) ?: return 0.0
+            val major = m.groupValues[1].toDoubleOrNull() ?: 0.0
+            val minor = (m.groupValues[2].toDoubleOrNull() ?: 0.0) / 10.0
+            val oBonus = if (m.groupValues[3] == "o") 0.05 else 0.0
+            return major + minor + oBonus
+        }
+        fun dated(id: String) = if (Regex("""-20\d\d""").containsMatchIn(id)) 1 else 0
+        fun tier(id: String) = when {
+            id.contains("nano") -> 2
+            id.contains("mini") -> 1
+            else -> 0
+        }
+        return ids.distinct().sortedWith(
+            compareByDescending<String> { version(it) }
+                .thenBy { dated(it) }
+                .thenBy { tier(it) }
+                .thenBy { it.length }
+        ).take(8)
     }
 
     // ---------- Text generation ----------
@@ -196,6 +247,111 @@ object Ai {
         }
     }
 
+    // ---------- Image generation ----------
+
+    data class GeneratedImage(val bytes: ByteArray, val mimeType: String)
+
+    /**
+     * Generate one image with whichever provider key is available, preferring
+     * [preferredProvider]. Gemini: gemini-2.5-flash-image via generateContent
+     * (inlineData). OpenAI: gpt-image-1 (b64_json). No fake images — errors
+     * are returned honestly (key/plan/model availability depends on the user).
+     */
+    suspend fun generateImage(
+        prompt: String, apiKeys: Map<String, String>, preferredProvider: String
+    ): Result<GeneratedImage> {
+        val order = listOf(preferredProvider, "Google Gemini", "OpenAI").distinct()
+            .filter { !apiKeys[it].isNullOrBlank() }
+        if (order.isEmpty()) return Result.Err(
+            "No image-capable API key saved. Add a Google Gemini or OpenAI key in Workspace → AI providers.")
+        var lastError = "Image generation failed."
+        for (provider in order) {
+            val r = when (provider) {
+                "Google Gemini" -> geminiImage(prompt, apiKeys[provider]!!.trim())
+                "OpenAI" -> openAiImage(prompt, apiKeys[provider]!!.trim())
+                else -> Result.Err("Image generation is not available with $provider.")
+            }
+            if (r is Result.Ok) return r
+            lastError = (r as Result.Err).message
+        }
+        return Result.Err(lastError)
+    }
+
+    private suspend fun geminiImage(prompt: String, apiKey: String): Result<GeneratedImage> =
+        call("Google Gemini") {
+            val body = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("responseModalities", JSONArray().put("TEXT").put("IMAGE"))
+                })
+            }.toString()
+            val r = http(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
+                method = "POST",
+                headers = mapOf("x-goog-api-key" to apiKey),
+                jsonBody = body
+            )
+            if (r.code !in 200..299) return@call Result.Err(friendlyError("Google Gemini", r.code, r.body))
+            val parts = JSONObject(r.body).optJSONArray("candidates")
+                ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+            var found: GeneratedImage? = null
+            if (parts != null) for (i in 0 until parts.length()) {
+                val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+                val data = inline.optString("data")
+                if (data.isNotBlank()) {
+                    found = GeneratedImage(
+                        android.util.Base64.decode(data, android.util.Base64.DEFAULT),
+                        inline.optString("mimeType", "image/png"))
+                    break
+                }
+            }
+            found?.let { Result.Ok(it) }
+                ?: Result.Err("Gemini returned no image. Your key/plan may not include image generation.")
+        }
+
+    private suspend fun openAiImage(prompt: String, apiKey: String): Result<GeneratedImage> =
+        call("OpenAI") {
+            val body = JSONObject().apply {
+                put("model", "gpt-image-1")
+                put("prompt", prompt)
+                put("size", "1536x1024")
+                put("n", 1)
+            }.toString()
+            val r = http(
+                "https://api.openai.com/v1/images/generations",
+                method = "POST",
+                headers = mapOf("Authorization" to "Bearer $apiKey"),
+                jsonBody = body
+            )
+            if (r.code !in 200..299) return@call Result.Err(friendlyError("OpenAI", r.code, r.body))
+            val b64 = JSONObject(r.body).optJSONArray("data")?.optJSONObject(0)?.optString("b64_json") ?: ""
+            if (b64.isBlank()) Result.Err("OpenAI returned no image. Your key/plan may not include image generation.")
+            else Result.Ok(GeneratedImage(
+                android.util.Base64.decode(b64, android.util.Base64.DEFAULT), "image/png"))
+        }
+
+
+    fun captionPrompt(topic: String, platform: String, tone: String, includeHashtags: Boolean): String = """
+        Write 6 social media caption variations for this post.
+        Topic/product: $topic
+        Platform: $platform
+        Tone: $tone
+        Rules:
+        - Match the platform: Instagram/Facebook = warm + emojis + call to action;
+          TikTok/YouTube = short hook first line; LinkedIn = professional, minimal emoji;
+          X/Threads = short and punchy; General = balanced.
+        - Each caption must feel different (question, story, benefit, curiosity, direct offer, relatable).
+        - ${if (includeHashtags) "End each caption with 3-5 relevant hashtags." else "Do NOT add hashtags."}
+        - Never invent prices, discounts or fake claims.
+        Format exactly as a numbered list:
+        1. caption
+        2. caption
+        (and so on to 6). No introduction or explanation.
+    """.trimIndent()
+
+
     fun hashtagPrompt(caption: String): String = """
         Generate hashtag sets for this social media caption.
 
@@ -220,6 +376,26 @@ object Ai {
  * Parse an AI hashtag response into variations of exactly 5 hashtags.
  * Handles numbered lines, plain lines, and one big block of hashtags.
  */
+/** Parse a numbered caption list robustly; falls back to blank-line blocks. */
+fun parseCaptionVariations(text: String): List<String> {
+    val numbered = mutableListOf<String>()
+    var current: StringBuilder? = null
+    for (line in text.lines()) {
+        val m = Regex("^\\s*(\\d+)[.)]\\s+(.*)$").find(line)
+        if (m != null) {
+            current?.let { numbered.add(it.toString().trim()) }
+            current = StringBuilder(m.groupValues[2])
+        } else if (current != null && line.isNotBlank()) {
+            current.append("\n").append(line.trim())
+        }
+    }
+    current?.let { numbered.add(it.toString().trim()) }
+    val clean = numbered.filter { it.isNotBlank() }
+    if (clean.isNotEmpty()) return clean.take(6)
+    return text.split(Regex("\n\\s*\n")).map { it.trim() }
+        .filter { it.isNotBlank() }.take(6)
+}
+
 fun parseHashtagVariations(text: String): List<List<String>> {
     val tagRegex = Regex("#[\\p{L}\\p{N}_]+")
     fun tagsIn(s: String): List<String> =
@@ -305,9 +481,37 @@ object WordPress {
         Ai.Result.Ok(name)
     }
 
-    suspend fun publish(site: WpSite, title: String, contentHtml: String, status: String): Ai.Result<WpPublishResult> = call {
+    data class WpMedia(val id: Long, val sourceUrl: String)
+
+    /** Upload one image file to the WP media library. */
+    suspend fun uploadMedia(site: WpSite, bytes: ByteArray, fileName: String, mimeType: String): Ai.Result<WpMedia> = call {
+        fun doReq(url: String): Pair<Int, String> {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 30_000; conn.readTimeout = 60_000
+                conn.doOutput = true
+                conn.setRequestProperty("Authorization", auth(site))
+                conn.setRequestProperty("Content-Type", mimeType)
+                conn.setRequestProperty("Content-Disposition", "attachment; filename=\"$fileName\"")
+                conn.outputStream.use { it.write(bytes) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                return code to (stream?.bufferedReader()?.use(BufferedReader::readText) ?: "")
+            } finally { conn.disconnect() }
+        }
+        var (code, body) = doReq("${base(site)}/wp-json/wp/v2/media")
+        if (code == 404) { val r = doReq("${base(site)}/?rest_route=/wp/v2/media"); code = r.first; body = r.second }
+        if (code !in 200..299) return@call Ai.Result.Err(friendly(code, body))
+        val o = JSONObject(body)
+        Ai.Result.Ok(WpMedia(o.optLong("id"), o.optString("source_url")))
+    }
+
+    suspend fun publish(site: WpSite, title: String, contentHtml: String, status: String,
+                        featuredMediaId: Long = 0): Ai.Result<WpPublishResult> = call {
         val payload = JSONObject().apply {
             put("title", title); put("content", contentHtml); put("status", status)
+            if (featuredMediaId > 0) put("featured_media", featuredMediaId)
         }.toString()
         val (code, body) = request(site, "posts", "POST", payload)
         if (code !in 200..299) return@call Ai.Result.Err(friendly(code, body))
@@ -322,6 +526,7 @@ fun markdownToHtml(md: String): String {
     fun inline(s: String): String = esc(s)
         .replace(Regex("\\*\\*(.+?)\\*\\*"), "<strong>$1</strong>")
         .replace(Regex("(?<!\\*)\\*([^*]+)\\*(?!\\*)"), "<em>$1</em>")
+        .replace(Regex("!\\[(.*?)\\]\\(([^)]+)\\)"), "<img src=\"$2\" alt=\"$1\" />")
         .replace(Regex("\\[(.+?)\\]\\((https?://[^)]+)\\)"), "<a href=\"$2\">$1</a>")
     val out = StringBuilder()
     var inList = false

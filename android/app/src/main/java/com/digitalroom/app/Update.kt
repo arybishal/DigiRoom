@@ -107,7 +107,7 @@ object Updater {
     suspend fun check(repo: String): CheckResult = withContext(Dispatchers.IO) {
         val clean = repo.trim().trim('/').removePrefix("https://github.com/")
         if (!clean.contains("/")) return@withContext CheckResult.Failed(
-            "GitHub repo must look like owner/name — fix it in Workspace → App updates.")
+            "Update check is not configured.")
         val url = "https://api.github.com/repos/$clean/releases/latest"
         try {
             val conn = URL(url).openConnection() as HttpURLConnection

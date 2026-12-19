@@ -23,28 +23,44 @@ and approval before anything goes live.
   templates** you add/edit, selected from a dropdown (ships with an
   "Expert Blog Writer" template: 1,500–2,500 words, no academic words, no
   fabricated stats/experience, trade-offs, FAQs, natural SEO). Generate with
-  AI using the selected template + your writing rules.
+  AI using the selected template + your writing rules. New-blog flow: Topic,
+  Core Question, **connected-website dropdown** (only your WordPress sites),
+  Primary Keyword, optional **featured image** + **in-article media**
+  (tick + count 1–6) — "Create blog brief & draft" generates the complete
+  article and images together (Gemini/OpenAI image models, your key);
+  publishing uploads the images to WordPress and sets the featured image.
 - **Writing Rules Engine** — brand/global/SEO/platform rules with toggles,
   applied to every AI generation.
+- **Caption Generator** (Tools, above Hashtag Generator) — topic + platform +
+  tone → 6 caption variations; copying a caption **auto-saves** it to Saved
+  Captions for later (copy again / use in Social Composer / delete).
 - **Hashtag Generator** (Home → Tools) — paste a caption, AI returns
   6 variations × exactly 5 hashtags, numbered, each with Copy / Use-in-caption.
-- **AI providers (BYOK)** — paste your Gemini / OpenAI / Replicate key,
-  **Test API**, **Load models** from the provider, select your model from a
-  dropdown (or type it manually). FASHN key field for fashion try-on.
+- **AI providers (BYOK)** — collapsible provider cards in Workspace: tap to
+  open, paste your Gemini / OpenAI / Replicate key, **Save key** (models load
+  automatically, latest 8 shown), pick a model and the card closes itself.
+  **Test API** and manual model entry included. FASHN key field for fashion
+  try-on. Connected status is shown on each collapsed card.
 - **Fashion Studio / Image Studio** — pick model + garment photos; generation
   runs through your provider key/backend (no fake results, ever).
 - **WordPress publishing** — Settings → Website → WordPress → Add Website
   (site URL, username, WordPress **Application Password**), test connection,
   then publish articles from Content Studio to a selected site (Draft or live,
   with confirm dialog).
-- **Social Composer + Calendar + Approvals** — caption, platform chips
-  (Instagram, Facebook, Threads, LinkedIn, Pinterest, TikTok, YouTube, X),
-  date/time scheduling, approval queue. Publishing modes: Manual / Approval /
-  Automatic.
+- **Social Composer + Calendar + Approvals** — **Add account** for multiple
+  accounts (Instagram, Facebook, TikTok, YouTube, Threads, LinkedIn,
+  Pinterest, X), multi-select where to post, caption + photo/video upload,
+  **Post now** (share sheet into the platform app) or **Schedule** (Calendar
+  queue), approval queue, and in-app **How to connect accounts** guides per
+  platform. Direct API posting arrives with the backend OAuth phase — see
+  [docs-v2/SOCIAL_MEDIA_INTEGRATIONS.md](docs-v2/SOCIAL_MEDIA_INTEGRATIONS.md).
+  Publishing modes: Manual / Approval / Automatic.
 - **Brands, Automation, Assets** — brand kit colours, workflow toggles with an
   approval gate, image asset library.
-- **Anime UI** — yellow / black / white, thick outlines, sticker chips, hard
-  shadows. **Light / Dark / System** themes.
+- **Lime / black / off-white UI** (design system v3.0) — Plus Jakarta Sans,
+  borderless rounded bento cards, lime hero metric card, floating dark pill
+  navigation with a lime active pill, circular icon buttons.
+  **Light / Dark / System** themes.
 - **Auto-update** — checks GitHub Releases on launch, shows the new version's
   feature list, downloads and installs over the old app (no uninstall, no
   data loss). See [UPDATE_GUIDE.md](UPDATE_GUIDE.md).

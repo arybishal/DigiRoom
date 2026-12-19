@@ -1,154 +1,255 @@
-# Design System — DigitalRoom (Blueprint V2)
+# DigitalRoom Design System
 
-| Field | Value |
-|---|---|
-| Version | 2.0 (Blueprint V2) |
-| Date | 2026-12-19 |
-| Status | Step 1 V2 specification — documentation only, no application code |
-| Product | **DigitalRoom** — AI Digital Marketing Operating System (name confirmed by user 2026-12-19; configurable branding, see [NAMING_AND_BRANDING.md](NAMING_AND_BRANDING.md)) |
-| Visual reference | `../mockup/index.html` (V1 mockup v2, modern minimalist) — tokens carried over unchanged |
-| Related docs | [UI_UX_SPECIFICATION.md](UI_UX_SPECIFICATION.md) · [SCREEN_SPECIFICATIONS.md](SCREEN_SPECIFICATIONS.md) · [PRODUCT_BLUEPRINT_V2.md](PRODUCT_BLUEPRINT_V2.md) · [MODULE_SPECIFICATIONS.md](MODULE_SPECIFICATIONS.md) · [DECISION_LOG.md](DECISION_LOG.md) |
+**Version 3.0 — Lime / Black / Off-White** (app v0.4.0, 2026-12-19)
 
-> **Decision labelling.** **CONFIRMED** = agreed product/design decision or carried over from the approved V1 design direction. **PROPOSED** = recommendation awaiting approval at the Step 1 V2 gate; nothing PROPOSED is locked until recorded in [DECISION_LOG.md](DECISION_LOG.md).
+Replaces the v2 "anime" system (yellow `#FFD400`, 2dp black outlines, hard
+offset shadows, sticker labels). v3.0 is a direct adaptation of the user's
+reference design: a CRM app shown in three screens — a dark home with a lime
+hero metric card and bento stat cards, a leads list on a black rounded sheet
+with filter chips, and a light deal-details screen with a progress stepper and
+a full-width lime CTA. This document records the analysis of that reference and
+exactly how each pattern maps onto DigitalRoom.
 
 ---
 
-## 1. Design principles
+## 1. Reference analysis
 
-1. **Premium professional SaaS, not a generic AI dashboard (CONFIRMED).** DigitalRoom is a marketing operating system used daily by marketers, freelancers, business owners and agencies. It must feel like a calm, expensive tool: monochrome chrome, hairline structure, generous whitespace, typography-led hierarchy. No purple/blue gradients, no glow, no glassmorphism, no coloured stat-card grids, no emoji as icons.
-2. **Content is the colour (CONFIRMED).** Photography, creatives, brand assets and charts carry all colour. UI chrome stays black/white/grey so a client's brand colours never fight the interface — critical now that multiple brands live in one workspace.
-3. **One typeface does the work (CONFIRMED).** Inter for all UI; Instrument Serif italic only as a single-word editorial accent in headlines/wordmark. Never in body, buttons, tables or data.
-4. **Honest capability UI (CONFIRMED).** Unsupported platform/provider actions are hidden or disabled *with the reason shown* — never presented as working. Verified, estimated and unavailable metrics are visually distinct (§8). Publishing mode (manual / approval / automatic) is always visible before anything is sent.
-5. **Brand-aware, role-aware (CONFIRMED).** The active brand and the user's role are always visible and change what is shown; switching brand never silently mixes assets, rules or accounts.
-6. **Mobile-first, web-consistent (CONFIRMED).** Android (Kotlin + Jetpack Compose) first; Next.js web reuses the same tokens and component behaviour with desktop density (§10).
-7. **Approval is a first-class surface (CONFIRMED).** Pending approvals are prominent on Home/dashboard and in navigation badges — nothing publishes by surprise.
+### Layout
+- **Home (dark):** near-black canvas. Top row of circular icon buttons (bolt
+  in a dark-olive circle, grid, bell with a lime dot, avatar). Small grey
+  greeting, then a large medium-weight name. One oversized **lime hero card**:
+  small label, huge metric, white delta pill, mini black bar chart, white
+  arrow circle top-right. Below, a **2-column bento grid** of stat cards
+  alternating charcoal and white, each with a small circular icon, a tiny
+  delta pill, a big number and a grey label. A **floating dark pill bottom
+  nav**: lime pill (icon + label) for the active tab, icon-only charcoal
+  circles for the rest.
+- **List (mixed):** off-white header with a large title and circular
+  search/filter buttons, then a huge black sheet with a 32dp rounded top
+  containing filter chips (lime = selected, charcoal = unselected) and dark
+  list cards (radius ~24) with circular avatars, status pills
+  (lime/white/pastel), circular contact-action buttons and a lime
+  "View →" pill.
+- **Detail (light):** off-white background, circular white back/more buttons,
+  centred title, company row with a black circular avatar and lime status
+  pill, a huge amount, a grey progress-stepper card with check circles,
+  section headings, a grey contact card with circular actions, a black
+  "next action" pill bar (lime icon circle + lime arrow circle), and a
+  full-width lime pill CTA with a bolt icon.
 
-## 2. Colour tokens (CONFIRMED — carried over from V1 mockup v2)
+### Colour
+Sampled from the reference: lime accent `#E2FF41`, black `#0A0A0A`, charcoal
+cards `#1E1E1E` / `#292929`, light background `#F0F0F0`, white cards, muted
+grey secondary text. Lime is used sparingly — hero card, selected states,
+primary CTA, status highlights — and **always with black text/icons on it**.
 
-| Token | Hex | Role |
-|---|---|---|
-| `color.black` | `#0A0A0A` | Primary action fill, selected state, active nav, switch-on, splash |
-| `color.ink` | `#171717` | Primary text, icon strokes |
-| `color.grey` | `#737373` | Secondary text (≥12sp only) |
-| `color.faint` | `#A3A3A3` | Tertiary/placeholder/inactive — never sole carrier of essential info |
-| `color.line` | `#E9E9E7` | Hairline dividers and borders |
-| `color.background` | `#F6F6F4` | Page background behind white surfaces (web; Android sheets) |
-| `color.surface` | `#FFFFFF` | Screens, cards, fields, dialogs, sidebar |
-| `color.soft` | `#F2F2F0` | Soft fills: search, skeletons, notice blocks, table header, calendar off-days |
-| `color.live` | `#1A9E54` | Functional status dot only (connected/live), always paired with text |
+### Typography
+A geometric sans in the Plus Jakarta Sans / Manrope family: medium (500) and
+semibold (600) headings with tight letter-spacing, large numerals, small grey
+secondary text, sentence case (no shouty uppercase stickers).
 
-Rules:
+### Shape & surface
+Radius 24–32 on cards, full pills for buttons/chips/nav, circular icon
+buttons. **Borderless soft surfaces**: no thick outlines, no hard offset
+shadows; separation comes from surface contrast (white on off-white, charcoal
+on black).
 
-- **CONFIRMED:** No other hues in chrome. No yellowish/cream/stone tones, no brand-colour accent in UI chrome. Brand colours appear only inside brand content (logo, swatches in Brand Manager, creative previews) — never recoluring navigation or buttons.
-- **PROPOSED:** Functional red `#B3261E` reserved for destructive confirmations, field errors, and failed-publishing status text/border. Muted brick, does not disturb the monochrome system. Warnings use `color.soft` notice blocks with ink heading — no amber fills.
-- **PROPOSED:** Chart series palette (§8) — monochrome ramp plus the live green and error red only where semantics demand; categorical series use grey ramp + pattern/labels, not rainbow hues.
-- **CONFIRMED:** Status is never conveyed by colour alone; every status has a text label and, where space allows, an icon.
+### Motion
+Quiet and functional: the bottom-nav active pill animates its width when the
+tab changes; accordions expand/collapse with a size animation. No bounce, no
+sticker pops.
 
-### 2.1 Contrast (CONFIRMED requirement)
+---
 
-- `ink` on white ≈ 17.9:1 (AAA); `grey` on white ≈ 4.7:1 (AA, ≥12sp); `faint` on white ≈ 2.5:1 — decorative/placeholder/inactive only, essential info duplicated in text/TalkBack.
-- White on `black` ≈ 19.8:1. Data-viz labels use `ink`/`grey`, never `faint`.
+## 2. Design tokens
 
-### 2.2 Dark mode (PROPOSED — deferred)
+Implemented as Compose colour tokens in `MainActivity.kt`, driven by the saved
+theme mode (Light / Dark / System). Hero, bottom nav and bento charcoal/white
+cards stay black/white in **both** themes, exactly like the reference.
 
-True monochrome inversion: background `#0A0A0A`, surface `#171717`, soft `#232323`, line `#2A2A28`, text `#F5F5F3`/`#A3A3A3`, primary action white fill/black label. Follow system + manual override. Proposed for Step 5; not Step 2 scope unless approved. Photography, brand assets and chart data colours are unchanged; scrims and compare slider need dedicated QA.
-
-## 3. Typography (CONFIRMED)
-
-| Role | Family | Weights | Notes |
+| Token | Light | Dark | Use |
 |---|---|---|---|
-| All UI | **Inter** | 400/500/600/700 | Tabular numbers for metrics, costs, dates, tables |
-| Editorial accent | **Instrument Serif** italic | 400 | Single word in a headline/wordmark only |
+| `Lime` | `#E2FF41` | `#E2FF41` | Primary accent, hero, selected, CTA (black text only) |
+| `TrueBlack` | `#0A0A0A` | `#0A0A0A` | Bottom nav, black pill bars, text on lime |
+| `Charcoal` | `#1E1E1E` | `#1E1E1E` | Bento dark cards, dark-mode card surface |
+| `CharcoalSoft` | `#292929` | `#292929` | Nav inactive circles, dark-mode soft surface |
+| `OliveCircle` | `#2F361C` | `#2F361C` | Bolt/logo circle on Home |
+| `Ink` | `#0A0A0A` | `#FFFFFF` | Primary text |
+| `Paper` | `#F4F4F2` | `#0A0A0A` | Screen background |
+| `Card` | `#FFFFFF` | `#1E1E1E` | Card / row surface |
+| `Soft` | `#ECECE9` | `#292929` | Filled fields, unselected chips, icon circles |
+| `Hairline` | `#E7E7E4` | `#2C2C2C` | Dividers only |
+| `Muted` | `#737373` | `#A3A3A3` | Secondary text |
+| `Green` | `#4D7C0F` | `#E2FF41` | Success / status text |
 
-Android: Inter via downloadable fonts with Roboto fallback (layouts must tolerate Roboto metrics); Instrument Serif italic bundled. Web: self-hosted/Google Inter variable + Instrument Serif italic, `font-display: swap`. Tracking: body −0.011em, display −0.03…−0.035em, micro-labels +0.14em uppercase.
+Material 3 `colorScheme` maps: `primary = Lime`, `onPrimary = TrueBlack`,
+`background = Paper`, `surface = Card`, `surfaceVariant = Soft`,
+`outline = Hairline`, `inverseSurface = TrueBlack/White` (snackbar),
+standard error colours. Shapes: 12 / 16 / 24 / 28 / 32dp.
 
-### 3.1 Type scale
+Launcher icon: lime "D" + spark on black. Window background / status bar:
+`#F4F4F2`.
 
-| Style | Size/line-height | Weight | Use |
+## 3. Typography
+
+**Plus Jakarta Sans** (SIL OFL 1.1, license in `docs/licenses/`), bundled in
+`res/font/` as static weights 400 / 500 / 600 / 700 / 800
+(`plus_jakarta_sans_400.ttf` … `_800.ttf`, instantiated from the official
+variable font in google/fonts `ofl/plusjakartasans`).
+
+Material 3 type scale (all Plus Jakarta Sans):
+
+| Style | Size / line | Weight | Tracking |
 |---|---|---|---|
-| `display.splash` | 40/42 | 600 | Onboarding headline |
-| `title.screen` | 27/30 | 600 | Android screen titles |
-| `title.page` (web) | 28/34 | 600 | Web page H1 |
-| `title.section` | 15/20 | 600 | Section heads |
-| `wordmark` | 15/18 | 700 | "Digital*Room*" (serif-italic "Room") |
-| `body` | 14.5–15/22 | 400 | Reading text; buttons 600 |
-| `body.small` | 12.5–13.5/19 | 400 | Helper text, metadata |
-| `editor.body` | 16/26 | 400 | Content editor prose (PROPOSED size; comfortable long-form) |
-| `label.name` | 14/18 | 600 | Item names |
-| `label.desc` | 12/16 | 400 | Item metadata |
-| `label.micro` | 10.5/14 | 600, +0.14em uppercase | Group/step labels |
-| `label.nav` | 10/13 | 500/600 active | Bottom-nav labels |
-| `data.metric` | 21/24 | 600, tabular | KPI numbers (plain, hairline-separated — no stat cards) |
-| `data.table` | 13/18 | 400/600 header | Tables; numeric columns right-aligned, tabular |
+| displayLarge | 40 / 44 | 600 | −1.0 |
+| displayMedium | 34 / 38 | 600 | −0.8 |
+| headlineLarge | 28 / 32 | 600 | −0.6 |
+| headlineMedium | 24 / 28 | 600 | −0.5 |
+| headlineSmall | 20 / 24 | 600 | −0.4 |
+| titleLarge | 18 / 22 | 600 | −0.3 |
+| titleMedium | 15 / 19 | 600 | −0.2 |
+| titleSmall | 13 / 16 | 500 | 0 |
+| bodyLarge | 15 / 21 | 400 | 0 |
+| bodyMedium | 13 / 18 | 400 | 0 |
+| bodySmall | 12 / 16 | 400 | 0 |
+| labelLarge | 14 / 17 | 600 | 0 |
+| labelMedium | 12 / 15 | 500 | 0 |
+| labelSmall | 11 / 14 | 500 | 0 |
 
-## 4. Spacing, radius, elevation, icons (CONFIRMED unless noted)
+Screen titles are 26sp semibold; the Home brand name is 32sp semibold; the
+hero metric is 56sp semibold. Numerals are real counts — never invented.
 
-- **Spacing:** 4pt scale — 4/8/12/16/20/24/32/40/56. Screen padding 20–22 (Android), 24–32 (web content). Section gaps 24–32. Dense web tables may use 8/12 row padding (PROPOSED density token `density.compact` for web only).
-- **Radius:** cards/images 20–24; fields 16; chips/buttons pill (999); dialogs/sheets 24 top; calendar cells 12; table container 16.
-- **Elevation:** flat. Hairline borders instead of shadows; one soft shadow permitted for floating elements (menus, dialogs, drag ghost): `0 24px 50px rgba(20,22,26,.13)` web equivalent.
-- **Icons:** line icons, 1.7 stroke, round caps/joins, 20dp nav / 16–18dp inline. PROPOSED set: Lucide (ISC licence) on web + matching vector drawables on Android; platform brand icons (Instagram, WordPress, etc.) use official glyphs in monochrome ink — never recoloured gradients.
-- **Imagery:** real user/brand/generated media only; placeholders are `color.soft` blocks with a text label ("Model photo", "Creative") — no stock-photo faking, no fake AI results in design artifacts.
+## 4. Components
 
-## 5. Core components
+- **Screen** — off-white/black canvas, 20dp horizontal padding. Header: 48dp
+  circular back button (white/charcoal circle) + 26sp semibold title. No
+  coloured header bar, no divider.
+- **CardBox** — radius 26, borderless `Card` surface, 18dp padding.
+- **PillButton** — 56dp full pill. Primary: lime with black semibold text.
+  Secondary/tertiary: `Soft` fill with `Ink` text. No border, no elevation.
+- **Chip** — full pill; selected = lime/black text, unselected = `Soft`/`Ink`.
+  Used for brand switcher, filters, platforms, modes.
+- **SectionLabel** — 16sp semibold sentence-case heading, 24dp top / 12dp
+  bottom spacing. No sticker, no uppercase.
+- **MenuRow** — radius 24 `Card` row: 48dp circular icon container (`Soft`),
+  semibold title, grey subtitle, optional lime trailing pill, chevron inside
+  a 32dp soft circle.
+- **Field** — filled `Soft`, radius 20, no outline at rest, 1dp `Ink` focus
+  border, grey label → ink label on focus. Dropdowns share the same style.
+- **CircleButton** — 48–52dp circle (`Card`, olive or black), optional lime
+  notification dot.
+- **StatCard (bento)** — radius 28, 136dp tall, alternating charcoal/white in
+  both themes: circular icon, tiny context pill, 30sp number, grey label.
+- **Dialogs / snackbar / switches / progress** — inherit the scheme: lime
+  primary with black content, black snackbar with white text in light mode
+  (inverted in dark), lime switch track, lime progress on hairline track.
+- **Status pills** — lime pill + black 10sp semibold text for highlights
+  ("needs you", "Connected"); `Soft` pill for neutral states.
 
-### 5.1 Buttons & actions
-Primary = black pill, white 600 label. Secondary = white pill, hairline border, ink label. Soft = `color.soft` fill. Destructive = PROPOSED red text/border, filled red only in confirmation dialog. One primary action per screen region. Disabled = soft fill + faint label + reason available (tooltip/helper text) when capability-related.
+## 5. Navigation
 
-### 5.2 Chips, switches, fields
-Chips: pill, hairline; selected = black fill. Switch: 40×23, black when on. Fields: 16 radius, hairline, label above (micro or small), helper/error below. Secure fields (API keys, app passwords): masked, no reveal-after-save, paste allowed, `FLAG_SECURE` on Android add-key screens (PROPOSED), never pre-filled from storage.
+Floating dark pill bar, always black: 16dp side margins, 12dp vertical,
+radius 36, 6dp inner padding. Selected tab = lime pill with icon + label;
+unselected = 44dp charcoal circle, icon only. Width animates
+(`animateContentSize`). Five tabs unchanged: Home, Create, Calendar, Assets,
+Workspace.
 
-### 5.3 Cards, lists, tables
-Cards are white, hairline border, 20 radius, no shadow. Lists are hairline-divided rows (no boxed rows). Tables (web + Android expanded): soft header row, hairline row dividers, sticky header, right-aligned numerics, row actions in overflow menu, empty/loading skeleton rows. Kanban/queue columns (approval queue, publishing queue): soft column background, white item cards, drag ghost with the one permitted shadow; status column headers carry counts.
+## 6. Home pattern (reference screen 1 → DigitalRoom)
 
-### 5.4 Navigation components
-Android bottom nav: 5 items (Home, Create, Calendar, Assets, Workspace), line icon + 10sp label, active ink/600, inactive faint, badge count pill (black) for pending approvals. Web sidebar: 240px, white, hairline right border, grouped items (§UI_UX), active item soft fill + ink/600, brand switcher at top, workspace/user menu at bottom. Brand switcher: avatar/logo + brand name + chevron; switching shows a brief brand-context confirmation (name + colour swatch of the *brand*, inside the switcher only).
+1. Top circles: bolt (olive circle, lime bolt → Create), bell with lime dot
+   when approvals are pending (→ Approvals), brand-initial avatar in the
+   brand colour (→ Brands).
+2. Time-of-day greeting in grey, active brand name at 32sp.
+3. Brand switcher chips (scrollable), lime = active.
+4. **Lime hero card** (radius 30): "Scheduled posts" label, real scheduled
+   count at 56sp, white arrow circle (→ Calendar), white pill showing the
+   publishing mode, and a mini black bar chart of real counts
+   (drafts / approvals / scheduled / assets / brands).
+5. Next-post caption line in grey (real data, honest empty state).
+6. **2×2 bento stat cards** with real counts: Drafts (charcoal), Approvals
+   waiting (white), Scheduled posts (white), Assets (charcoal) — each with a
+   context pill (rules on / needs you / mode / brand count) and tap targets.
+7. "Needs you", "Tools" and "Modules" lists built from MenuRow.
 
-### 5.5 Editor components (Content Studio)
-Rich-text editor: minimal toolbar (headings, bold/italic, lists, quote, link, image insert, divider) as icon buttons with tooltips; word count + reading time + SEO score summary in a quiet footer bar; autosave state text ("Saved · 12:04" / "Saving…" / "Offline — will sync"); version history as a side sheet with diff summary; AI actions in a labelled "AI" menu (rewrite, expand, summarise, translate, repurpose) showing provider + estimated cost before running; inline image blocks with alt-text/caption fields and position controls; comments as margin threads (web) / bottom sheet (Android).
+## 7. Settings / Workspace patterns
 
-### 5.6 Calendar components
-Month grid: hairline cell borders, today = black date pill, off-month = soft fill, event chips = soft fill with platform glyph + time + title truncated; status shown by chip label prefix (Draft/Scheduled/Pending approval/Published/Failed) not colour alone. Week view: time gutter, event blocks; drag-and-drop reschedule with ghost + drop highlight; rescheduling a published item is disabled with reason. Day view: agenda list. Timezone label always visible ("Asia/Dubai · UTC+4"); times stored UTC, displayed local.
+- **AI provider accordion cards:** each provider (Google Gemini, OpenAI,
+  FASHN AI, Replicate) is a collapsed radius-26 card showing the provider
+  name, a Connected (lime) / Not connected (soft) status pill based on the
+  *saved* key, the selected model, and a chevron in a soft circle. Tap to
+  expand/collapse with a size animation; only one provider open at a time.
+  Expanded content: API key field, Save key, Test API, Load models, model
+  dropdown, manual model entry.
+- **Auto-close flow:** Save key persists the key, shows "✓ Key saved",
+  automatically loads models and opens the model dropdown; choosing a model
+  collapses the accordion. FASHN (no model list) collapses on Save key.
+- **Latest models only:** model lists are curated to the newest 8
+  (version-sorted, stable before preview/exp), with "Showing latest 8
+  models" status text.
+- **App updates** sits at the very bottom of Workspace: current version,
+  Check for updates pill, auto-check toggle, status text. The update repo is
+  hardcoded (`arybishal/DigiRoom`); there is no repo URL field.
+- There is no Backend URL setting (removed in v0.4.0); WordPress websites
+  live under Settings → Website as before.
 
-### 5.7 Publishing components
-Composer: platform selector chips with account avatar; per-platform preview card (honest approximation, labelled "Preview"); character/media counters per platform; capability notices inline (e.g. "Carousel not supported on this account type", "Link posts on X cost more — estimated $0.20/post" cost warning, TikTok consent/privacy selection requirements). Publishing mode selector is a segmented control — Manual / Approval / Automatic — with a one-line consequence description under each; Automatic requires an explicit confirmation dialog naming platforms, brand and guardrails. Queue items show attempt history, external post ID/link once confirmed, retry action on failure with error reason in plain language.
+## 8. Reference → DigitalRoom mapping
 
-### 5.8 Dialogs, sheets, snackbars, empty/loading/error
-Dialogs: 24 radius, title 17/600, body small grey, actions right-aligned (web) / stacked full-width pills (Android destructive). Sheets for pickers (model, product, asset, brand, provider). Snackbars: black pill, white text, one action max. Empty states: centred line icon, one-line title, one-line explanation, single primary action — never illustration-heavy. Loading: skeletons in soft fill matching layout; generation progress uses the V1 ring + stage list with honest stage labels (no fake percentages — percentage only when provider reports progress, otherwise indeterminate stage state). Errors: plain-language message + what to do next + retry where safe; provider errors never show raw keys/tokens.
+| Reference (CRM) | DigitalRoom |
+|---|---|
+| Revenue hero card | Scheduled-posts lime hero with real bar chart |
+| New Leads / Won Deals bento | Drafts / Approvals / Scheduled / Assets bento |
+| Bell with lime dot | Approvals bell, dot when pending > 0 |
+| Avatar | Active-brand initial circle |
+| Leads filter chips | Brand switcher, platform chips, mode chips |
+| Lead status pills | Approval / publishing-mode / Connected pills |
+| "View →" lime pill | Primary PillButton (lime, black text) |
+| Deal stepper card | CardBox + SectionLabel groupings |
+| Black next-action bar | Floating black pill nav; black pill surfaces |
+| Update Deal lime CTA | Full-width lime PillButton CTAs |
+| Circular contact actions | CircleButton, MenuRow icon/chevron circles |
 
-## 6. Module-specific component notes
+## 9. Light / dark behaviour
 
-- **Dashboard:** KPI row = plain tabular numbers separated by hairlines (no stat cards); activity feed = hairline list; pending approvals = prominent section with count and Review action; integration health = list with live dot + label.
-- **Writing Rules:** rule list with scope badge (Global/Workspace/Brand/Article/SEO/Social/Platform/Language/Campaign), priority number, active switch; conflict state = soft notice block naming the conflicting rules; "Test rules" preview pane showing compiled instruction summary in user language (never internal system prompt/secrets).
-- **Image/Fashion Studio:** V1 patterns retained — model+garment pickers, provider/model selector with lifecycle labels (Stable/Preview/Experimental), before/after compare slider, result actions (save/export/regenerate).
-- **WordPress editor:** site selector, status segmented control (Draft/Schedule/Publish), featured-image slot, SEO metadata fields with "provided by plugin — may not sync" honesty note where applicable, preview in device frame.
-- **Automation builder:** vertical step list on Android (trigger → conditions → actions → approval → publish) with connector hairlines; canvas graph on web (PROPOSED) with same step cards; execution log list with per-step status.
-- **Analytics:** §8 data-viz rules; date-range picker; metric cards are hairline-separated numbers, not coloured cards; PDF export button with generation state.
+Light: off-white `#F4F4F2` canvas, white cards, black text. Dark: black
+canvas, charcoal cards, white text. In both modes the hero card is lime, the
+bottom nav is black, and bento cards alternate charcoal/white — the reference
+mixes black and white surfaces on the same screen, and so does DigitalRoom.
+Theme mode (Light / Dark / System) is unchanged and applies instantly.
 
-## 7. Motion (CONFIRMED direction)
+## 10. Accessibility
 
-Subtle and functional: 150–250ms ease-out for sheets/dialogs/nav; skeleton shimmer slow and low-contrast; drag ghost slight scale; no decorative animation, no confetti. Reduced-motion setting disables non-essential motion. Generation progress animates only real state changes.
+- Lime is **only** paired with black text/icons (contrast ≈ 15:1). Lime is
+  never used as text on white.
+- Body text: black on off-white/white, white on black/charcoal (≥ 12:1).
+  Muted grey is for secondary text only, never essential actions.
+- Touch targets: 56dp primary buttons, 48–52dp circular buttons, 44dp nav
+  circles, full-row MenuRow targets.
+- Status is never colour-only: pills carry text ("Connected", "needs you"),
+  the bell dot is paired with the approvals count on Home.
+- Type never goes below 10sp (tiny context pills); body text is 12–15sp.
 
-## 8. Data visualisation rules
+## 11. Rules for future UI work
 
-- **Verified vs estimated vs unavailable (CONFIRMED):** verified metrics = solid ink line/bars with value labels; estimated = dashed line / hatched or soft-grey bars with "Estimated" tag; unavailable = explicit "Not available from {platform}" empty state — never a zero line implying no activity.
-- Series colours: ink, grey ramp (`#404040/#737373/#A3A3A3/#D4D4D0`), live green only for positive/live semantics, PROPOSED red only for failures/negative deltas. Direct labels preferred over legends; legends when >2 series.
-- Axes: hairline gridlines, grey 11–12sp labels, tabular numbers, units in axis title. Tooltips show exact value + date + verified/estimated tag.
-- Accessibility: charts have text summary + data-table alternative; never colour-only encoding (dash/pattern/label differences included).
+1. No outlines thicker than a 1dp focus border; no hard shadows; no sticker
+   labels, stars or sparkle decorations in chrome.
+2. One lime hero/CTA moment per screen; lime elsewhere only for selected
+   states and status highlights.
+3. Radius: cards 24–30, fields 20, pills/circles full.
+4. Every number shown must be a real count from `AppData` (sample data only
+   behind the explicit, labelled sample toggles in SEO/Analytics).
+5. New screens compose Screen / CardBox / PillButton / Chip / SectionLabel /
+   MenuRow / Field / CircleButton before inventing new components.
 
-## 9. Accessibility (CONFIRMED requirement)
+## 8. v0.4.0 feature patterns
 
-Touch targets ≥48dp; contrast per §2.1; TalkBack/VoiceOver labels on all icon buttons, chips, switches, calendar events, chart summaries; dynamic type/font scaling without truncation of essential actions; focus order follows visual order; keyboard navigation + visible focus ring (2px ink offset) on web; drag-and-drop always has a non-drag alternative (tap → "Reschedule" picker); compare slider has toggle alternative (Before/After buttons); status never colour-only.
-
-## 10. Shared Android/web tokens (CONFIRMED)
-
-Single token source (PROPOSED implementation: JSON token file generating Compose theme + CSS custom properties). Names/values identical across platforms; density and layout differ, identity does not. Material 3 colour roles map to tokens (`primary=#0A0A0A`, `surface=#FFFFFF`, `background=#F6F6F4`, `onSurface=#171717`, `outline=#E9E9E7`, `surfaceVariant=#F2F2F0`); no Material default purple anywhere. Branding (app name, wordmark, logo) comes from branding configuration, not hardcoded strings, per [NAMING_AND_BRANDING.md](NAMING_AND_BRANDING.md).
-
-## 11. Open design decisions (PROPOSED, need approval)
-
-1. Error/destructive red `#B3261E` (§2).
-2. Dark mode in Step 5 (§2.2).
-3. Lucide icon set (§4).
-4. Web compact density for tables (§4).
-5. Automation canvas graph on web vs step list everywhere (§6).
-6. Command palette on web (see [UI_UX_SPECIFICATION.md](UI_UX_SPECIFICATION.md)).
-7. Editor body size 16/26 (§3.1).
+- **Content Studio:** connected-website dropdown only (never sample brands
+  as websites; empty state = "No website connected yet — Add website"),
+  featured-image + in-article-media tick options with 1–6 stepper, progress
+  states while the complete article + images generate.
+- **Social Composer:** account cards (platform initial in black circle,
+  handle, "Manual share" pill), lime selected state, caption + media
+  thumbnails, Post now / Schedule segmented chips, "How to connect"
+  accordion guides (one open at a time, same pattern as AI providers).
+- **Caption Generator:** above Hashtag Generator in Tools; platform/tone
+  chips, hashtag toggle, caption cards with Copy (auto-saves) / Save,
+  Saved captions list below.
