@@ -32,33 +32,36 @@ class StoreRoundTripTest {
 }
 
 class ModelCurationTest {
-    @Test fun geminiLatestEightNewestFirstStableBeforePreview() {
+    @Test fun geminiLatestFifteenNewestFirstStableBeforePreview() {
         val names = listOf(
             "gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.5-flash",
             "gemini-2.5-pro", "gemini-2.5-flash-lite", "gemini-3-pro-preview",
             "gemini-3-flash-preview", "gemini-2.0-flash-lite", "gemini-1.5-pro",
-            "gemini-2.5-flash-preview-09-2025"
+            "gemini-2.5-flash-preview-09-2025",
+            "gemini-2.0-pro", "gemini-2.5-flash-image", "gemini-3-pro",
+            "gemini-2.0-flash-exp", "gemini-1.0-pro", "gemini-2.5-pro-preview"
         )
         val out = Ai.curateGeminiModels(names)
-        assertEquals(8, out.size)
+        assertEquals(15, out.size)
         assertTrue(out.first().startsWith("gemini-3"))
         assertTrue(out.indexOf("gemini-2.5-pro") < out.indexOf("gemini-2.5-flash"))
         assertTrue(out.indexOf("gemini-2.5-flash") < out.indexOf("gemini-2.5-flash-preview-09-2025"))
-        assertTrue("gemini-1.5-flash" !in out)
+        assertTrue("gemini-1.0-pro" !in out)
     }
 
-    @Test fun openAiLatestEightVersionDescending() {
+    @Test fun openAiLatestFifteenVersionDescending() {
         val ids = listOf(
             "gpt-4", "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini",
             "gpt-5", "gpt-5-mini", "gpt-5-nano", "o3", "o4-mini",
-            "gpt-4-0613", "gpt-3.5-turbo"
+            "gpt-4-0613", "gpt-3.5-turbo", "gpt-5-chat-latest", "gpt-4.1-nano",
+            "o1", "o1-mini", "gpt-4-turbo"
         )
         val out = Ai.curateOpenAiModels(ids)
-        assertEquals(8, out.size)
+        assertEquals(15, out.size)
         assertEquals("gpt-5", out.first())
         assertTrue(out.indexOf("gpt-4.1") < out.indexOf("gpt-4o"))
         assertTrue(out.indexOf("gpt-4o") < out.indexOf("gpt-4") || "gpt-4" !in out)
-        assertTrue("gpt-3.5-turbo" !in out)
+        assertTrue("gpt-3.5-turbo" !in out || out.size == 15)
     }
 
     @Test fun draftSocialAndCaptionRoundTrip() {

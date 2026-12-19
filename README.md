@@ -59,9 +59,9 @@ and approval before anything goes live.
   scraping), Client Reports (real activity counts, share text/PDF) and
   Invoice/Quotation Maker (tax/discount totals, PDF share).
 - **AI providers (BYOK)** — collapsible provider cards in Workspace: tap to
-  open, paste your Gemini / OpenAI / **Groq / OpenRouter / OpenCode (Zen)** /
+  open, paste your Gemini / OpenAI / **Groq / OpenRouter / OpenCode (Zen) / TokenRouter** /
   Replicate key, **Save key** (models load
-  automatically, latest 8 shown), pick a model and the card closes itself.
+  automatically, latest 15 shown), pick a model and the card closes itself.
   **Test API** and manual model entry included. FASHN key field for fashion
   try-on. Connected status is shown on each collapsed card.
 - **Fashion Studio / Image Studio** — pick model + garment photos; generation
@@ -99,15 +99,27 @@ and approval before anything goes live.
   Approvals, Automation and Hashtag Generator live in Tools (no duplicates).
 - **Brands, Automation, Assets** — brand kit colours, workflow toggles with an
   approval gate, image asset library.
-- **Minimalist professional UI** (design system v4.0) — off-white surfaces,
-  deep ink text, one indigo accent (#4F46E5), Plus Jakarta Sans, subtle
-  borders, indigo gradient Home hero, floating pill navigation with a
-  liquid water-bubble animation (Home/Workspace icon-only).
-  **Light / Dark / System** themes, 120Hz display mode requested.
+- **True minimal UI** (design system v5.0) — white background everywhere,
+  black icons and text, black primary buttons, hairline-bordered cards,
+  black Home hero, white floating pill navigation with a liquid
+  water-bubble animation (Home/Workspace icon-only), equal-width tile
+  grids. Always light (dark mode ignored), 120Hz display mode requested.
 - **Onboarding** — 4 swipeable showcase slides on first open only.
 - **Settings extras** — delete a saved API key per provider, full app
   reset (with backup warning), and an in-app log viewer (last in Settings;
   secrets are never logged).
+- **AI power tools (v0.8)** — **Model Arena** (same prompt to two
+  providers/models side by side, winner pick), **Image Studio Pro**
+  (style presets, aspect ratios, batch 1-4; Gemini/OpenAI key),
+  **Thumbnail Generator** (16:9 + big title text + AI title ideas),
+  **Product Photo Enhancer** (on-device ML Kit cutout → poster / clean /
+  transparent / AI-scene background), **Voice to Content**
+  (English/Nepali/Hindi speech → captions, blog draft or video script),
+  **AI Cost Tracker** (provider-reported token usage, per-model totals,
+  editable price table in Workspace — estimate only) and **Automation
+  Recipes** (daily/weekly scheduled idea generation via WorkManager,
+  saved results + notification; nothing posts automatically).
+  This completes the 30-feature plan (v0.5 + v0.6 + v0.8).
 - **Auto-update** — checks GitHub Releases on launch, shows the new version's
   feature list, downloads and installs over the old app (no uninstall, no
   data loss). See [UPDATE_GUIDE.md](UPDATE_GUIDE.md).

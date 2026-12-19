@@ -23,6 +23,33 @@ object Ai {
 
     private data class HttpResp(val code: Int, val body: String)
 
+    // ---- v0.8 AI Cost Tracker: usage capture where APIs report it ----
+    data class Usage(val provider: String, val model: String,
+                     val inputTokens: Long, val outputTokens: Long,
+                     val images: Int = 0, val feature: String = "AI")
+    /** Set by the app; called on IO thread after a successful generation. */
+    @Volatile var onUsage: ((Usage) -> Unit)? = null
+    private fun report(u: Usage) { try { onUsage?.invoke(u) } catch (_: Exception) {} }
+
+    /** Parse token usage from a provider response body. Null if not reported. */
+    internal fun parseUsage(provider: String, body: String): Pair<Long, Long>? = try {
+        val o = JSONObject(body)
+        if (provider == "Google Gemini") {
+            val m = o.optJSONObject("usageMetadata")
+            if (m == null) null else m.optLong("promptTokenCount") to m.optLong("candidatesTokenCount")
+        } else {
+            val u = o.optJSONObject("usage")
+            if (u == null) null else u.optLong("prompt_tokens") to u.optLong("completion_tokens")
+        }
+    } catch (_: Exception) { null }
+
+    /** OpenAI image size for an aspect ratio label. */
+    internal fun openAiImageSize(aspect: String): String = when (aspect) {
+        "16:9", "3:2" -> "1536x1024"
+        "9:16", "2:3" -> "1024x1536"
+        else -> "1024x1024"
+    }
+
     /**
      * OpenAI-compatible text providers (verified official endpoints, Dec 2026):
      * OpenAI api.openai.com/v1; Groq api.groq.com/openai/v1 (console.groq.com/docs/openai);
@@ -35,11 +62,38 @@ object Ai {
         "OpenAI" to "https://api.openai.com/v1",
         "Groq" to "https://api.groq.com/openai/v1",
         "OpenRouter" to "https://openrouter.ai/api/v1",
-        "OpenCode" to "https://opencode.ai/zen/v1"
+        "OpenCode" to "https://opencode.ai/zen/v1",
+        // TokenRouter: several services share the name; default is
+        // tokenrouter.com docs (api.tokenrouter.com/v1). Base URL is
+        // editable in Workspace (e.g. https://api.tokenrouter.io/v1).
+        "TokenRouter" to "https://api.tokenrouter.com/v1"
     )
-    val TEXT_PROVIDERS = listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode")
+    val TEXT_PROVIDERS = listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode", "TokenRouter")
 
-    /** Latest-8 curation for OpenAI-compatible model lists. */
+    /** User-edited base URLs (TokenRouter), set by the app. */
+    @Volatile var baseUrlOverrides: Map<String, String> = emptyMap()
+
+    internal fun baseUrl(provider: String): String =
+        baseUrlOverrides[provider]?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: OPENAI_COMPATIBLE.getValue(provider)
+
+    /** Auth headers per provider. OpenRouter also gets attribution headers. */
+    internal fun compatHeaders(provider: String, apiKey: String): Map<String, String> {
+        val h = mutableMapOf("Authorization" to "Bearer ${apiKey.trim()}")
+        if (provider == "OpenRouter") {
+            h["HTTP-Referer"] = "https://github.com/arybishal/DigiRoom"
+            h["X-Title"] = "DigiRoom"
+        }
+        return h
+    }
+
+    /** Key-validation URL, or null when GET /models itself requires auth.
+     *  OpenRouter /models is PUBLIC, so the key must be checked via
+     *  GET /auth/key — otherwise any key "tests" successfully. */
+    internal fun keyValidationUrl(provider: String): String? =
+        if (provider == "OpenRouter") "${baseUrl(provider)}/auth/key" else null
+
+    /** Latest-15 curation for OpenAI-compatible model lists. */
     internal fun curateCompatModels(provider: String, ids: List<String>,
                                     created: Map<String, Long> = emptyMap()): List<String> {
         val junk = listOf("whisper", "tts", "embedding", "moderation", "guard",
@@ -51,9 +105,9 @@ object Ai {
                 id.startsWith("gpt-") || id.startsWith("chatgpt-") ||
                     Regex("^o[0-9]").containsMatchIn(id) }.ifEmpty { clean })
             // OpenRouter catalog is huge: newest by created timestamp first.
-            "OpenRouter" -> clean.sortedByDescending { created[it] ?: 0L }.take(8)
+            "OpenRouter" -> clean.sortedByDescending { created[it] ?: 0L }.take(15)
             // Groq/OpenCode return a curated list; keep API order.
-            else -> clean.take(8)
+            else -> clean.take(15)
         }
     }
 
@@ -98,7 +152,7 @@ object Ai {
             in 500..599 -> "$provider server error ($code). Try again in a moment."
             else -> "$provider returned error $code."
         }
-        return if (detail != null && code !in listOf(401, 403)) "$base\n$detail" else base
+        return if (detail != null) "$base\nAPI error $code: $detail" else "$base (HTTP $code)"
     }
 
     private suspend fun <T> call(provider: String, block: () -> Result<T>): Result<T> =
@@ -139,9 +193,16 @@ object Ai {
                     Result.Ok(curateGeminiModels(names.filter { it.isNotBlank() }))
                 }
                 in OPENAI_COMPATIBLE -> {
-                    val base = OPENAI_COMPATIBLE.getValue(provider)
-                    val r = http("$base/models",
-                        headers = mapOf("Authorization" to "Bearer ${apiKey.trim()}"))
+                    val base = baseUrl(provider)
+                    // OpenRouter /models is public: validate the key first.
+                    keyValidationUrl(provider)?.let { validateUrl ->
+                        val v = http(validateUrl, headers = compatHeaders(provider, apiKey))
+                        if (v.code !in 200..299)
+                            return@call Result.Err(friendlyError(provider, v.code, v.body) +
+                                "\nEndpoint is built in (openrouter.ai/api/v1) — only the key " +
+                                "(sk-or-v1-…) is needed. Check it at openrouter.ai/keys.")
+                    }
+                    val r = http("$base/models", headers = compatHeaders(provider, apiKey))
                     if (r.code !in 200..299) return@call Result.Err(friendlyError(provider, r.code, r.body))
                     val data = JSONObject(r.body).optJSONArray("data") ?: JSONArray()
                     val ids = mutableListOf<String>(); val created = mutableMapOf<String, Long>()
@@ -164,7 +225,7 @@ object Ai {
                         val m = results.getJSONObject(it)
                         "${m.optString("owner")}/${m.optString("name")}"
                     }
-                    Result.Ok(names.filter { it.length > 1 }.take(8)) // API order, latest first
+                    Result.Ok(names.filter { it.length > 1 }.take(15)) // API order, latest first
                 }
                 else -> Result.Err("Model listing is not available for $provider yet. " +
                     "Your key is checked when you generate.")
@@ -172,7 +233,7 @@ object Ai {
         }
     }
 
-    // ---------- Latest-model curation (max 8, newest first) ----------
+    // ---------- Latest-model curation (max 15, newest first) ----------
 
     /** Gemini: version descending (3 > 2.5 > 2.0), stable before preview/exp. */
     internal fun curateGeminiModels(names: List<String>): List<String> {
@@ -194,7 +255,7 @@ object Ai {
                 .thenBy { unstable(it) }
                 .thenBy { tier(it) }
                 .thenBy { it.length }
-        ).take(8)
+        ).take(15)
     }
 
     /** OpenAI: gpt-5 > 4.1 > 4o > 4; o-series near the top; aliases before dated snapshots. */
@@ -220,13 +281,14 @@ object Ai {
                 .thenBy { dated(it) }
                 .thenBy { tier(it) }
                 .thenBy { it.length }
-        ).take(8)
+        ).take(15)
     }
 
     // ---------- Text generation ----------
 
     suspend fun generateText(
-        provider: String, apiKey: String, model: String, prompt: String
+        provider: String, apiKey: String, model: String, prompt: String,
+        feature: String = "AI text"
     ): Result<String> {
         if (apiKey.isBlank()) return Result.Err("Add your $provider API key in Workspace first.")
         if (model.isBlank()) return Result.Err("Select a $provider model in Workspace (Load models) first.")
@@ -251,10 +313,14 @@ object Ai {
                     val text = if (parts == null) "" else
                         (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text") ?: "" }
                     if (text.isBlank()) Result.Err("Gemini returned an empty response. Try Regenerate.")
-                    else Result.Ok(text.trim())
+                    else {
+                        parseUsage(provider, r.body)?.let { (i, o) ->
+                            report(Usage(provider, model.trim(), i, o, feature = feature)) }
+                        Result.Ok(text.trim())
+                    }
                 }
                 in OPENAI_COMPATIBLE -> {
-                    val base = OPENAI_COMPATIBLE.getValue(provider)
+                    val base = baseUrl(provider)
                     val body = JSONObject().apply {
                         put("model", model.trim())
                         put("messages", JSONArray()
@@ -264,7 +330,7 @@ object Ai {
                         put("temperature", 0.8)
                     }.toString()
                     val r = http("$base/chat/completions", method = "POST",
-                        headers = mapOf("Authorization" to "Bearer ${apiKey.trim()}"),
+                        headers = compatHeaders(provider, apiKey),
                         jsonBody = body)
                     if (r.code !in 200..299) return@call Result.Err(friendlyError(provider, r.code, r.body))
                     val msg = JSONObject(r.body).optJSONArray("choices")
@@ -272,10 +338,14 @@ object Ai {
                     var text = msg?.optString("content") ?: ""
                     if (text.isBlank()) text = msg?.optString("reasoning_content") ?: ""
                     if (text.isBlank()) Result.Err("$provider returned an empty response. Try Regenerate.")
-                    else Result.Ok(text.trim())
+                    else {
+                        parseUsage(provider, r.body)?.let { (i, o) ->
+                            report(Usage(provider, model.trim(), i, o, feature = feature)) }
+                        Result.Ok(text.trim())
+                    }
                 }
                 else -> Result.Err("Text generation is available with Gemini, OpenAI, Groq, " +
-                    "OpenRouter or OpenCode. Choose one as your default text provider in Workspace.")
+                    "OpenRouter, OpenCode or TokenRouter. Choose one as your default text provider in Workspace.")
             }
         }
     }
@@ -291,7 +361,8 @@ object Ai {
      * are returned honestly (key/plan/model availability depends on the user).
      */
     suspend fun generateImage(
-        prompt: String, apiKeys: Map<String, String>, preferredProvider: String
+        prompt: String, apiKeys: Map<String, String>, preferredProvider: String,
+        aspect: String = "1:1"
     ): Result<GeneratedImage> {
         val order = listOf(preferredProvider, "Google Gemini", "OpenAI").distinct()
             .filter { !apiKeys[it].isNullOrBlank() }
@@ -300,11 +371,16 @@ object Ai {
         var lastError = "Image generation failed."
         for (provider in order) {
             val r = when (provider) {
-                "Google Gemini" -> geminiImage(prompt, apiKeys[provider]!!.trim())
-                "OpenAI" -> openAiImage(prompt, apiKeys[provider]!!.trim())
+                "Google Gemini" -> geminiImage("$prompt\nAspect ratio: $aspect.", apiKeys[provider]!!.trim())
+                "OpenAI" -> openAiImage(prompt, apiKeys[provider]!!.trim(), aspect)
                 else -> Result.Err("Image generation is not available with $provider.")
             }
-            if (r is Result.Ok) return r
+            if (r is Result.Ok) {
+                report(Usage(provider,
+                    if (provider == "OpenAI") "gpt-image-1" else "gemini-2.5-flash-image",
+                    0, 0, images = 1, feature = "AI image"))
+                return r
+            }
             lastError = (r as Result.Err).message
         }
         return Result.Err(lastError)
@@ -344,12 +420,12 @@ object Ai {
                 ?: Result.Err("Gemini returned no image. Your key/plan may not include image generation.")
         }
 
-    private suspend fun openAiImage(prompt: String, apiKey: String): Result<GeneratedImage> =
+    private suspend fun openAiImage(prompt: String, apiKey: String, aspect: String = "1:1"): Result<GeneratedImage> =
         call("OpenAI") {
             val body = JSONObject().apply {
                 put("model", "gpt-image-1")
                 put("prompt", prompt)
-                put("size", "1536x1024")
+                put("size", openAiImageSize(aspect))
                 put("n", 1)
             }.toString()
             val r = http(

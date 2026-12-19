@@ -1,34 +1,49 @@
 # DigitalRoom Design System
 
-**Version 4.0 — Minimalist Professional Indigo** (app v0.7.0, 2026-12-19)
+**Version 5.0 — True Minimal White/Black** (app v0.8.0, 2026-12-19)
 
-User rejected the lime/black reference UI. v4.0 is a clean professional
-system: no yellow/lime anywhere in the UI (brand platform icon colors and
-the logo mark keep their own colors).
+User screenshot feedback: indigo/dark UI looked worse. v5 is strict
+minimal: **white background everywhere, black icons, black text.**
+Always light — system dark mode and saved theme are ignored.
 
-## Palette
-- **Accent (one only): Indigo `#4F46E5`**, white text/icons on accent,
-  accent-soft `#EEF0FF` (light) / `#26264D` (dark) for icon circles + pills.
-- Ink `#111827`, Paper `#F7F7F8`, Card white, Soft `#F0F0F3`,
-  Hairline border `#E5E7EB`, Muted `#5B6472` (AA on white/paper).
-- Dark theme: Paper `#0E1116`, Card `#1F2430`, ink white, muted `#B6BCC8`.
-- Success green `#15803D`, danger `#DC2626` — semantic only, never decoration.
+## Palette (v5)
+- Background / Paper / Card: **white `#FFFFFF`** on every screen + sheet.
+- Ink / icons / primary buttons: **black `#111111`** (white text on black).
+- Muted text: `#6B7280` (readable). Soft fill: `#F7F7F8`.
+  Icon circles: light grey `#F3F4F6` with black icon.
+- Hairline border: `#E5E7EB` on cards/tiles/nav (white-on-white definition).
+- Indigo `#4F46E5`: sparing only — tiny dots/links, never blocks/heroes.
+- Semantic only: success `#15803D`, danger `#DC2626`, platform brand
+  icon colors, logo mark (Design 2 lime tile, user choice).
+- Home hero: black card, white text (only large black surface).
+  Bottom nav: white pill, hairline border, black icons, active = black
+  liquid bubble pill with white icon/label (spring 0.58/150, stretch
+  ~1.6x + squash; Home/Workspace icon-only). Chat FAB: black.
+- Tiles: strict equal-width 4-column grids (Row weight(1f) on the tile
+  root), identical 112dp height (fits 2-line label), centered icon circle + centered label
+  (max 2 lines, ellipsis), 10dp gaps. Same for Home favourites,
+  Modules and Create categories.
+- Plus Jakarta Sans, radius 20-28, full-pill buttons (black primary,
+  soft-grey secondary), spring animations, 120Hz request.
 
-## Principles
-- Generous whitespace, 8pt spacing rhythm, subtle 1dp hairline borders on
-  cards, radius 20-28, full pills for buttons/chips, no hard shadows.
-- Plus Jakarta Sans; display 38/28, title 20/17/15, body 15/14, labels 12-13
-  semibold. Contrast AA for body text.
-- Home: clean light surface, logo mark + greeting, indigo gradient hero
-  (white text), white stat cards + tile grids with accent-soft icon circles.
-- Floating pill nav (ink) with liquid water-bubble accent pill: spring
-  damping 0.58 / stiffness 150, stretch to ~1.6x with height squash,
-  Home + Workspace icon-only.
-- Motion: spring/physics everywhere (interruptible), button press scale
-  0.96, tile entrance fade+rise, tab fade/slide, onboarding pager.
-  Display requests highest refresh rate mode (up to 120Hz).
+## Before / after
+| Token | v4.1 indigo | v5.0 minimal |
+|---|---|---|
+| Background | `#F7F7F8` / dark `#0E1116` | white `#FFFFFF` always |
+| Primary/accent | indigo `#4F46E5` blocks | black `#111111` |
+| Icon circles | indigo-soft `#EEF0FF`, indigo icon | grey `#F3F4F6`, black icon |
+| Hero | indigo block | black card, white text |
+| Bottom nav | black pill, indigo bubble | white pill + border, black bubble |
+| Sheets/calendar | dark charcoal | white / `#F7F7F8` |
+| Theme | Light/Dark/System | forced light |
 
 ---
+
+## v4.1 changes (v0.8.0 "AI power", palette superseded by v5)
+- Model Arena, Image Studio Pro (Generate/Thumbnail/Product modes),
+  Voice to Content, AI usage & cost card in Workspace (above Backup),
+  Automation Recipes. Same indigo system, tiles, scaffold, back stack;
+  new tiles: Arena, Thumbnail, Product Photo (AI Studio), Voice (Content).
 
 ## v4.0 changes (v0.7.0)
 - Full redesign above; onboarding (4 slides, first open only), delete saved
@@ -259,7 +274,7 @@ Workspace.
   automatically loads models and opens the model dropdown; choosing a model
   collapses the accordion. FASHN (no model list) collapses on Save key.
 - **Latest models only:** model lists are curated to the newest 8
-  (version-sorted, stable before preview/exp), with "Showing latest 8
+  (version-sorted, stable before preview/exp), with "Showing latest 15
   models" status text.
 - **App updates** sits at the very bottom of Workspace: current version,
   Check for updates pill, auto-check toggle, status text. The update repo is

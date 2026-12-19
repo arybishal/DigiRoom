@@ -74,7 +74,7 @@ fun compositeOnBackground(fg: Bitmap, bgArgb: Int?): Bitmap {
     return out
 }
 
-private suspend fun segmentSubject(bitmap: Bitmap): Bitmap =
+internal suspend fun segmentSubject(bitmap: Bitmap): Bitmap =
     suspendCancellableCoroutine { cont ->
         val options = SubjectSegmenterOptions.Builder()
             .enableForegroundBitmap()
@@ -108,7 +108,7 @@ private suspend fun segmentSubject(bitmap: Bitmap): Bitmap =
             }
     }
 
-private fun decodeScaled(context: Context, uri: Uri, maxDim: Int = 2048): Bitmap? {
+internal fun decodeScaled(context: Context, uri: Uri, maxDim: Int = 2048): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, bounds) }
@@ -135,7 +135,7 @@ private fun decodeScaled(context: Context, uri: Uri, maxDim: Int = 2048): Bitmap
     return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
 }
 
-private fun savePngToGallery(context: Context, bitmap: Bitmap, name: String): Boolean {
+internal fun savePngToGallery(context: Context, bitmap: Bitmap, name: String): Boolean {
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, name)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -279,7 +279,7 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         bgColor = null; bgName = "Transparent" }
                     listOf(
                         "White" to 0xFFFFFFFF.toInt(), "Black" to 0xFF0A0A0A.toInt(),
-                        "Indigo" to 0xFF4F46E5.toInt(), "Sky" to 0xFF87CEEB.toInt(),
+                        "Grey" to 0xFFF3F4F6.toInt(), "Sky" to 0xFF87CEEB.toInt(),
                         "Pink" to 0xFFFFC0CB.toInt(), "Red" to 0xFFE60023.toInt(),
                         "Blue" to 0xFF1877F2.toInt(), "Grey" to 0xFF888888.toInt()
                     ).forEach { (name, argb) ->

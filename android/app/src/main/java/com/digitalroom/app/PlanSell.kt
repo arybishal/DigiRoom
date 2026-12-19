@@ -307,7 +307,7 @@ fun writePdf(context: Context, fileName: String, title: String, body: String): F
     val pageW = 595; val pageH = 842; val margin = 48f
     val titlePaint = Paint().apply { textSize = 20f; isFakeBoldText = true; color = 0xFF0A0A0A.toInt() }
     val bodyPaint = Paint().apply { textSize = 12.5f; color = 0xFF1E1E1E.toInt() }
-    val limePaint = Paint().apply { color = 0xFF4F46E5.toInt() }
+    val limePaint = Paint().apply { color = 0xFF111111.toInt() }
     val maxWidth = pageW - margin * 2
     val lines = mutableListOf<String>()
     body.lines().forEach { raw ->
@@ -509,7 +509,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
-            .background(TrueBlack).padding(horizontal = 16.dp, vertical = 14.dp)) {
+            .background(Soft).padding(horizontal = 16.dp, vertical = 14.dp)) {
             LazyColumn {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -518,7 +518,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             "Week" -> "Week of " + SimpleDateFormat("d MMM", Locale.getDefault())
                                 .format(Date(weekStart(cursor)))
                             else -> "All posts"
-                        }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                        }, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f))
                         IconButton(onClick = { shift(-1) }) {
                             Icon(Icons.Filled.ChevronLeft, "Previous", tint = Color.White) }
@@ -561,7 +561,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                             horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text("$day", fontSize = 14.sp,
                                                 fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                                color = if (isSel) OnAccent else Color.White)
+                                                color = if (isSel) OnAccent else Ink)
                                             Text(if (count > 0) "●".repeat(count.coerceAtMost(3)) else " ",
                                                 fontSize = 8.sp, lineHeight = 10.sp,
                                                 color = if (isSel) OnAccent else Accent)
@@ -572,7 +572,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text(fmtDate(selectedDay), color = Color.White, fontSize = 16.sp,
+                        Text(fmtDate(selectedDay), color = Ink, fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                     }
@@ -594,7 +594,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(SimpleDateFormat("EEE d MMM", Locale.getDefault())
                                     .format(Date(dayMs)),
-                                    color = if (sameDay(dayMs, today)) Accent else Color.White,
+                                    color = if (sameDay(dayMs, today)) Accent else Ink,
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f))
                                 Text("${dayPosts.size} post(s)", color = MutedOnBlack, fontSize = 12.sp)
@@ -611,7 +611,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     }
                     val grouped = d.posts.sortedBy { it.epochMillis }.groupBy { fmtDate(it.epochMillis) }
                     grouped.forEach { (day, posts) ->
-                        item { SectionLabel(day, color = Color.White) }
+                        item { SectionLabel(day, color = Ink) }
                         items(posts) { p -> PostRow(d, p, update, go, toast) }
                     }
                 }
@@ -619,7 +619,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     Spacer(Modifier.height(16.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
                         .background(Charcoal).padding(18.dp)) {
-                        Text("Best times to post", color = Color.White, fontSize = 16.sp,
+                        Text("Best times to post", color = Ink, fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold)
                         Text("General guidance for each platform — not your account's analytics. " +
                             "Your own audience may differ; watch what works and adjust.",
@@ -630,7 +630,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                 Text(platform, color = Accent, fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold, modifier = Modifier.width(96.dp))
                                 Text(bestTimes(platform).joinToString(" · "),
-                                    color = Color.White, fontSize = 13.sp, lineHeight = 17.sp,
+                                    color = Ink, fontSize = 13.sp, lineHeight = 17.sp,
                                     modifier = Modifier.weight(1f))
                             }
                         }

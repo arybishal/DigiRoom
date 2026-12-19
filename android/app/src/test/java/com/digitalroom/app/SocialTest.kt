@@ -16,17 +16,17 @@ class ProviderConfigTest {
             listOf("Google Gemini", "Groq", "OpenRouter", "OpenCode")))
     }
 
-    @Test fun compatCurationLatestEightAndJunkFiltered() {
+    @Test fun compatCurationLatestFifteenAndJunkFiltered() {
         val groq = Ai.curateCompatModels("Groq", listOf(
             "openai/gpt-oss-120b", "whisper-large-v3", "openai/gpt-oss-20b",
             "llama-3.3-70b-versatile", "meta-llama/llama-guard-4-12b"))
         assertEquals(listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b",
             "llama-3.3-70b-versatile"), groq)
-        val ids = (1..12).map { "vendor/model-$it" }
+        val ids = (1..20).map { "vendor/model-$it" }
         val created = ids.mapIndexed { i, id -> id to i.toLong() }.toMap()
         val or = Ai.curateCompatModels("OpenRouter", ids, created)
-        assertEquals(8, or.size)
-        assertEquals("vendor/model-12", or.first()) // newest first
+        assertEquals(15, or.size)
+        assertEquals("vendor/model-20", or.first()) // newest first
     }
 }
 

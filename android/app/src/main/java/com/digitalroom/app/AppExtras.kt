@@ -87,9 +87,9 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 Box(Modifier.size(120.dp).clip(RoundedCornerShape(36.dp))
-                    .background(Brush.linearGradient(listOf(Accent, Color(0xFF7C6CF0)))),
+                    .background(Soft),
                     Alignment.Center) {
-                    androidx.compose.material3.Icon(s.icon, null, tint = Color.White,
+                    androidx.compose.material3.Icon(s.icon, null, tint = Ink,
                         modifier = Modifier.size(54.dp))
                 }
                 Spacer(Modifier.height(32.dp))
@@ -137,12 +137,12 @@ fun LogsScreen(back: () -> Unit, toast: (String) -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
-            .background(Charcoal).padding(14.dp)) {
+            .background(Soft).padding(14.dp)) {
             if (AppLog.entries.isEmpty())
-                Text("No log entries yet.", color = MutedOnBlack, fontSize = 13.sp)
+                Text("No log entries yet.", color = Muted, fontSize = 13.sp)
             else LazyColumn(Modifier.fillMaxSize()) {
                 items(AppLog.entries.size) { i ->
-                    Text(AppLog.entries[i], color = Color(0xFFE5E7EB), fontSize = 12.sp,
+                    Text(AppLog.entries[i], color = Ink, fontSize = 12.sp,
                         lineHeight = 17.sp, fontFamily = FontFamily.Monospace)
                 }
             }

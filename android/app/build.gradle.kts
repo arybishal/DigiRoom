@@ -24,8 +24,8 @@ android {
         applicationId = "com.digitalroom.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.8.0"
     }
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -65,6 +65,8 @@ dependencies {
     // Background Remover (v0.7): on-device subject segmentation, model via Play services
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // Automation Recipes (v0.8): local scheduled generation
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

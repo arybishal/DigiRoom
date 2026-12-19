@@ -359,16 +359,16 @@ fun SocialAccountsSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 PlatformIcon(acc.platform, 44)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(acc.handle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
+                    Text(acc.handle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(acc.platform + if (acc.testedName.isNotBlank()) " · ${acc.testedName}" else "",
-                        color = Muted, fontSize = 12.sp)
+                        color = Muted, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (acc.testedAt > 0)
-                        Text("Tested OK ${fmtDateTime(acc.testedAt)}", color = Green, fontSize = 12.sp)
+                        Text("✓ Test successful · ${fmtDateTime(acc.testedAt)}", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Box(Modifier.clip(RoundedCornerShape(50))
                     .background(if (status == "Setup incomplete") Soft else Accent)
                     .padding(horizontal = 10.dp, vertical = 5.dp)) {
-                    Text(status, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    Text(status, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         color = if (status == "Setup incomplete") Muted else OnAccent)
                 }
                 IconButton(onClick = { deleteAcc = acc }) {
@@ -500,7 +500,7 @@ fun SocialAccountForm(platform: String, existing: SocialAccount?, d: AppData,
                             if (existing == null) data.socialAccounts + acc
                             else data.socialAccounts.map { if (it.id == acc.id) acc else it }) }
                         statusOk = true
-                        status = "✓ Connected as ${r.value}. Account saved."
+                        status = "✓ Test successful — connected as ${r.value}. Account saved."
                         AppLog.log("Social test OK: $platform"); toast("$platform connected: ${r.value}")
                     }
                     is Ai.Result.Err -> { statusOk = false; status = r.message; AppLog.log("Social test failed: $platform") }

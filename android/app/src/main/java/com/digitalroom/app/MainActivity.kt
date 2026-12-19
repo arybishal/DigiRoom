@@ -62,29 +62,31 @@ import java.util.Locale
 
 /**
  * App-wide dark state, set from the saved theme mode in DigitalRoomApp.
- * Design system v4.0 (docs-v2/DESIGN_SYSTEM.md): minimalist professional —
- * off-white surfaces, deep ink text, ONE refined indigo accent #4F46E5
- * (white text on accent), Plus Jakarta Sans, generous whitespace, subtle
- * borders, radius 20-28 cards, full pills, floating pill nav.
+ * Design system v5.0 (docs-v2/DESIGN_SYSTEM.md): TRUE MINIMAL white/black.
+ * White background everywhere, black icons, black text. Always light —
+ * system dark mode is ignored. Primary = black bg / white text; cards
+ * white with hairline border; icons black on light-grey circles. Indigo
+ * survives only as a tiny dot/link accent (Indigo), never as a block.
  */
-var IsDark by mutableStateOf(false)
-val Accent = Color(0xFF4F46E5)
+var IsDark by mutableStateOf(false) // kept for compat; always false in v5
+val Accent = Color(0xFF111111) // primary: black
 val OnAccent = Color.White
-val AccentSoft: Color get() = if (IsDark) Color(0xFF26264D) else Color(0xFFEEF0FF)
-val TrueBlack = Color(0xFF111827)
-val Charcoal = Color(0xFF1F2430)
-val CharcoalSoft = Color(0xFF2B3140)
-val OliveCircle = Color(0xFFEEF0FF)
-val Ink: Color get() = if (IsDark) Color.White else TrueBlack
-val OnInk: Color get() = if (IsDark) TrueBlack else Color.White
-val Paper: Color get() = if (IsDark) Color(0xFF0E1116) else Color(0xFFF7F7F8)
-val Card: Color get() = if (IsDark) Charcoal else Color.White
-val Soft: Color get() = if (IsDark) CharcoalSoft else Color(0xFFF0F0F3)
-val Hairline: Color get() = if (IsDark) Color(0xFF2A2F3A) else Color(0xFFE5E7EB)
+val Indigo = Color(0xFF4F46E5) // sparing: small dots / links only
+val AccentSoft = Color(0xFFF3F4F6)
+val TrueBlack = Color(0xFF111111)
+val Charcoal = Color.White // ex-dark sheets are white in v5
+val CharcoalSoft = Color(0xFFF3F4F6)
+val OliveCircle = Color(0xFFF3F4F6)
+val Ink = Color(0xFF111111)
+val OnInk = Color.White
+val Paper = Color.White
+val Card = Color.White
+val Soft = Color(0xFFF7F7F8)
+val Hairline = Color(0xFFE5E7EB)
 val Outline: Color get() = Hairline
-val Muted: Color get() = if (IsDark) Color(0xFFB6BCC8) else Color(0xFF5B6472)
-val MutedOnBlack = Color(0xFFB6BCC8)
-val Green: Color get() = if (IsDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+val Muted = Color(0xFF6B7280)
+val MutedOnBlack = Color(0xFF6B7280)
+val Green = Color(0xFF15803D)
 
 val Jakarta = FontFamily(
     Font(R.font.plus_jakarta_sans_400, FontWeight.Normal),
@@ -171,7 +173,7 @@ sealed interface Sub {
     data object Websites : Sub
     data class WpEdit(val id: String?) : Sub
     data object Fashion : Sub
-    data object ImageStudio : Sub
+    data class ImageStudio(val mode: String = "Generate") : Sub
     data object Campaign : Sub
     data class Composer(val postId: String?, val prefillCaption: String = "",
                         val prefillMediaUri: String = "") : Sub
@@ -200,6 +202,8 @@ sealed interface Sub {
     data object Reports : Sub
     data object Invoices : Sub
     data object BgRemover : Sub
+    data object Arena : Sub
+    data object Voice : Sub
     data object Logs : Sub
 }
 
@@ -244,6 +248,15 @@ fun DigitalRoomApp() {
         scope.launch { saveMutex.withLock { data?.let { Store.save(context, it) } } }
     }
     fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
+    // AI Cost Tracker: capture provider-reported token usage (v0.8).
+    SideEffect {
+        Ai.baseUrlOverrides = d.providerBaseUrls
+        Ai.onUsage = { u ->
+            update { it.copy(usageLog = addUsage(it.usageLog, UsageEntry(newId(),
+                u.provider, u.model, u.inputTokens, u.outputTokens, u.images,
+                u.feature, System.currentTimeMillis()))) }
+        }
+    }
     BackHandler(enabled = subStack.isNotEmpty() || tab != Tab.Home) { back() }
 
     // ---- auto-update ----
@@ -277,17 +290,9 @@ fun DigitalRoomApp() {
         }
         return
     }
-    val systemDark = isSystemInDarkTheme()
-    val dark = when (d.themeMode) { "Dark" -> true; "Light" -> false; else -> systemDark }
-    if (IsDark != dark) IsDark = dark
-    MaterialTheme(colorScheme = if (dark) darkColorScheme(
-        primary = Accent, onPrimary = OnAccent, primaryContainer = AccentSoft, onPrimaryContainer = Accent,
-        secondary = Color.White, onSecondary = TrueBlack, secondaryContainer = CharcoalSoft, onSecondaryContainer = Color.White,
-        background = Paper, onBackground = Ink, surface = Card, onSurface = Ink,
-        surfaceVariant = Soft, onSurfaceVariant = Muted, outline = Hairline, outlineVariant = Hairline,
-        inverseSurface = Color.White, inverseOnSurface = TrueBlack, inversePrimary = TrueBlack,
-        error = Color(0xFFF2B8B5), onError = Color(0xFF601410)
-    ) else lightColorScheme(
+    // v5: always white/black minimal — ignore system dark mode + saved theme.
+    if (IsDark) IsDark = false
+    MaterialTheme(colorScheme = lightColorScheme(
         primary = Accent, onPrimary = OnAccent, primaryContainer = AccentSoft, onPrimaryContainer = Accent,
         secondary = TrueBlack, onSecondary = Color.White, secondaryContainer = Soft, onSecondaryContainer = TrueBlack,
         background = Paper, onBackground = Ink, surface = Card, onSurface = Ink,
@@ -346,7 +351,7 @@ fun DigitalRoomApp() {
                 Sub.Websites -> WebsitesScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
                 is Sub.WpEdit -> WpEditScreen(d, s.id, ::update, { subStack = subStack.dropLast(1) }, ::toast)
                 Sub.Fashion -> FashionScreen(d, ::update, { back() }, ::toast)
-                Sub.ImageStudio -> ImageStudioScreen(d, { back() }, ::toast)
+                is Sub.ImageStudio -> ImageStudioProScreen(d, ::update, { navigate(it) }, { back() }, ::toast, s.mode)
                 Sub.Campaign -> CampaignScreen(d, ::update, { back() }, ::toast)
                 is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, s.prefillMediaUri, ::update, { back() },
                     { tab = Tab.Workspace; clearSub() }, ::toast)
@@ -368,7 +373,7 @@ fun DigitalRoomApp() {
                 Sub.Invoices -> InvoicesScreen(d, ::update, { back() }, ::toast)
                 Sub.Analytics -> AnalyticsScreen(d, { back() })
                 Sub.Brands -> BrandsScreen(d, ::update, { back() }, ::toast)
-                Sub.Automation -> AutomationScreen(d, ::update, { back() })
+                Sub.Automation -> AutomationRecipesScreen(d, ::update, { back() }, ::toast)
                 Sub.Hashtag -> HashtagScreen(d, ::update, { back() }, { tab = Tab.Workspace; clearSub() }, ::toast)
                 Sub.Repurpose -> RepurposeScreen(d, ::update, { navigate(it) }, { back() },
                     { tab = Tab.Workspace; clearSub() }, ::toast)
@@ -390,6 +395,10 @@ fun DigitalRoomApp() {
                     { tab = Tab.Workspace; clearSub() }, ::toast)
                 Sub.Logs -> LogsScreen({ back() }, ::toast)
                 Sub.BgRemover -> BgRemoverScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
+                Sub.Arena -> ModelArenaScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Voice -> VoiceScreen(d, ::update, { navigate(it) }, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
                 Sub.CaptionGen -> CaptionGenScreen(d, ::update, { navigate(it) }, { back() }, ::toast) { tab = it; clearSub() }
             }
         }
@@ -510,12 +519,23 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
     val liquidSpring = androidx.compose.animation.core.spring<Float>(
         dampingRatio = 0.58f, stiffness = 150f)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
-        .background(TrueBlack).padding(horizontal = 6.dp, vertical = 6.dp)) {
+        .background(Color.White).border(1.dp, Hairline, RoundedCornerShape(36.dp))
+        .padding(horizontal = 6.dp, vertical = 6.dp)) {
         val slot = maxWidth / tabs.size
         val slotPx = with(density) { slot.toPx() }
         fun iconOnly(t: Tab) = t == Tab.Home || t == Tab.Workspace
-        val targetCenterPx = (activeIndex + 0.5f) * slotPx
-        val targetWidthPx = if (iconOnly(tab)) slotPx * 0.62f else slotPx
+        // Pill width fits icon+label+padding — never clips "Create"/"Calendar".
+        // It may exceed the slot symmetrically; center is clamped inside bar.
+        fun pillWidthDp(t: Tab): Float = when (t) {
+            Tab.Home, Tab.Workspace -> 52f
+            Tab.Create -> 90f
+            Tab.Calendar -> 100f
+            Tab.Assets -> 86f
+        }
+        val barPx = with(density) { maxWidth.toPx() }
+        val targetWidthPx = with(density) { pillWidthDp(tab).dp.toPx() }
+        val targetCenterPx = ((activeIndex + 0.5f) * slotPx)
+            .coerceIn(targetWidthPx / 2f, barPx - targetWidthPx / 2f)
         val centerPx by androidx.compose.animation.core.animateFloatAsState(
             targetValue = targetCenterPx, animationSpec = liquidSpring, label = "bubbleCenter")
         val baseWidthPx by androidx.compose.animation.core.animateFloatAsState(
@@ -530,7 +550,8 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
         val corner = (26f / stretchX).dp
         Box(Modifier
             .offset { androidx.compose.ui.unit.IntOffset(
-                (centerPx - baseWidthPx * stretchX / 2f).toInt(),
+                (centerPx - baseWidthPx * stretchX / 2f)
+                    .coerceIn(0f, barPx - baseWidthPx * stretchX).toInt(),
                 ((52.dp.toPx() - bubbleHeight.toPx()) / 2f).toInt()) }
             .width(bubbleWidth).height(bubbleHeight)
             .padding(horizontal = 2.dp)
@@ -542,7 +563,7 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
                 val slotCenter = (index + 0.5f) * slotPx
                 val proximity = (1f - kotlin.math.abs(centerPx - slotCenter) / slotPx)
                     .coerceIn(0f, 1f)
-                Box(Modifier.width(slot).height(52.dp).clip(RoundedCornerShape(50))
+                Box(Modifier.width(slot).height(52.dp) // no clip: pill label may exceed slot
                     .clickable { onSelect(t) }, Alignment.Center) {
                     if (!selected) {
                         Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft)
@@ -552,7 +573,7 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
                                 alpha = 1f - proximity * 0.55f
                             },
                             Alignment.Center) {
-                            Icon(t.icon, t.label, tint = Color.White,
+                            Icon(t.icon, t.label, tint = Ink,
                                 modifier = Modifier.size(20.dp))
                         }
                     }
@@ -634,8 +655,8 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             busy = false
         }
     }
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = TrueBlack,
-        contentColor = Color.White, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Color.White,
+        contentColor = Ink, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)
             .padding(horizontal = 20.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -643,22 +664,22 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                     Icon(Icons.Filled.ChatBubble, null, tint = OnAccent, modifier = Modifier.size(22.dp)) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Ask DigiRoom AI", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("Ask DigiRoom AI", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                     Text(if (ready) "$provider · $model" else "AI not set up yet",
                         fontSize = 13.sp, color = MutedOnBlack, maxLines = 1)
                 }
                 if (messages.isNotEmpty())
-                    CircleButton(Icons.Filled.Delete, "Clear chat", bg = Charcoal,
-                        tint = Color.White, size = 44) { messages.clear() }
+                    CircleButton(Icons.Filled.Delete, "Clear chat", bg = Soft,
+                        tint = Ink, size = 44) { messages.clear() }
                 Spacer(Modifier.width(8.dp))
-                CircleButton(Icons.Filled.Close, "Close", bg = Charcoal,
-                    tint = Color.White, size = 44) { onClose() }
+                CircleButton(Icons.Filled.Close, "Close", bg = Soft,
+                    tint = Ink, size = 44) { onClose() }
             }
             Spacer(Modifier.height(14.dp))
             if (!ready) {
                 Column(Modifier.clip(RoundedCornerShape(26.dp)).background(Charcoal).padding(20.dp)) {
                     Text("Add your AI key first", fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold, color = Color.White)
+                        fontWeight = FontWeight.SemiBold, color = Ink)
                     Spacer(Modifier.height(8.dp))
                     Text("Chat uses your own $provider API key and selected model. " +
                         "Workspace → AI providers: paste key, Save, pick a model. Nothing is faked.",
@@ -669,14 +690,14 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             } else {
                 if (messages.isEmpty()) {
                     Text("Hi Bishal! Ask me anything about DigiRoom or your marketing.",
-                        fontSize = 15.sp, lineHeight = 21.sp, color = Color.White)
+                        fontSize = 15.sp, lineHeight = 21.sp, color = Ink)
                     Spacer(Modifier.height(12.dp))
                     listOf("How do I connect Instagram?", "Write a caption idea",
                         "How does scheduling work?").forEach { q ->
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Charcoal)
                             .clickable { send(q) }
                             .padding(horizontal = 16.dp, vertical = 11.dp)) {
-                            Text(q, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                            Text(q, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink)
                         }
                         Spacer(Modifier.height(8.dp))
                     }
@@ -691,7 +712,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                                 .background(if (m.fromUser) Accent else CharcoalSoft)
                                 .padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 Text(m.text, fontSize = 15.sp, lineHeight = 21.sp,
-                                    color = if (m.fromUser) OnAccent else Color.White)
+                                    color = if (m.fromUser) OnAccent else Ink)
                             }
                         }
                     }
@@ -711,8 +732,8 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                         maxLines = 3,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Accent, unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = Charcoal, unfocusedContainerColor = Charcoal,
-                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                            focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                            focusedTextColor = Ink, unfocusedTextColor = Ink,
                             cursorColor = Accent))
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.size(54.dp).clip(CircleShape)
@@ -786,8 +807,8 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
 /** onBlack=true: charcoal card + white text for the black Home / black sheets. */
 @Composable fun MenuRow(icon: ImageVector, title: String, subtitle: String, trailing: String? = null,
                      onBlack: Boolean = false, onClick: () -> Unit) {
-    val fg = if (onBlack) Color.White else Ink
-    val sub = if (onBlack) MutedOnBlack else Muted
+    val fg = Ink
+    val sub = Muted
     val circleBg = if (onBlack) CharcoalSoft else Soft
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
         .background(if (onBlack) Charcoal else Card)
@@ -848,6 +869,7 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
     val fg = Ink
     val sub = Muted
     Column(modifier.height(136.dp).clip(RoundedCornerShape(28.dp)).background(bg)
+        .border(1.dp, Hairline, RoundedCornerShape(28.dp))
         .clickable { onClick() }.padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape)
@@ -872,12 +894,15 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
                        onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    androidx.compose.animation.AnimatedVisibility(shown,
+    // Modifier (Row weight / fillMaxWidth) MUST go on AnimatedVisibility —
+    // applying it to the inner Column breaks equal-width tile columns.
+    androidx.compose.animation.AnimatedVisibility(shown, modifier = modifier,
         enter = androidx.compose.animation.fadeIn(
             androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 220f)) +
             androidx.compose.animation.slideInVertically(
                 androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 220f)) { it / 3 }) {
-    Column(modifier.height(98.dp).clip(RoundedCornerShape(22.dp)).background(Card)
+    Column(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(22.dp)).background(Card)
+        .border(1.dp, Hairline, RoundedCornerShape(22.dp))
         .combinedClickable(onClick = onClick, onLongClick = onLongClick)
         .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -887,7 +912,7 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
         Spacer(Modifier.height(8.dp))
         Text(label, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
             color = Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            maxLines = 2)
+            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
     }
 }
@@ -1777,7 +1802,9 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                            color = Ink, modifier = Modifier.weight(1f))
+                            color = Ink, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f))
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
                             .padding(horizontal = 10.dp, vertical = 4.dp)) {
                             Text("Connected", color = OnAccent, fontSize = 12.sp,
@@ -1926,24 +1953,6 @@ fun ImageSlot(label: String, uri: String?, modifier: Modifier, onClick: () -> Un
             Spacer(Modifier.height(8.dp))
             Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text("Tap to pick", color = Muted, fontSize = 12.sp)
-        }
-    }
-}
-
-@Composable
-fun ImageStudioScreen(d: AppData, back: () -> Unit, toast: (String) -> Unit) {
-    var prompt by remember { mutableStateOf("") }
-    var refUri by remember { mutableStateOf<String?>(null) }
-    val pick = rememberImagePicker { refUri = it.toString() }
-    Screen("AI Image Studio", onBack = back) {
-        Field(prompt, { prompt = it }, "Describe the image", singleLine = false, minLines = 3)
-        Spacer(Modifier.height(12.dp))
-        ImageSlot("Reference image (optional)", refUri, Modifier.fillMaxWidth().height(160.dp)) { pick() }
-        Spacer(Modifier.height(14.dp))
-        PillButton("Generate image", Modifier.fillMaxWidth()) {
-            toast(if (d.apiKeys.values.all { it.isBlank() })
-                "Add an AI provider key in Workspace — no fake image shown"
-                else "Backend generation is not available yet — no fake image shown")
         }
     }
 }
@@ -2545,7 +2554,7 @@ fun PostRow(d: AppData, p: Post, update: ((AppData) -> AppData) -> Unit, go: (Su
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(p.caption, fontSize = 15.sp, lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
+                    fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 2)
                 val accs = d.socialAccounts.filter { it.id in p.accountIds }
                 if (p.platforms.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2595,7 +2604,7 @@ fun ApprovalsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 8.dp))
         if (pending.isEmpty()) Text("All clear — no approvals waiting.", color = Muted, fontSize = 14.sp)
         else Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
-            .background(TrueBlack).padding(horizontal = 16.dp, vertical = 16.dp)) {
+            .background(Soft).padding(horizontal = 16.dp, vertical = 16.dp)) {
             LazyColumn { items(pending) { p -> PostRow(d, p, update, go, toast) } }
         }
     }
@@ -2763,31 +2772,6 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
 }
 
 // ---------- Automation / Campaign ----------
-@Composable
-fun AutomationScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -> Unit) {
-    Screen("Automation Studio", onBack = back) {
-        Text("Workflows run on your backend. The approval gate means nothing publishes without your yes.",
-            color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(12.dp))
-        d.automation.forEach { (name, on) ->
-            CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text(when {
-                            name.startsWith("New product") -> "Trigger → AI article + captions + try-on image → approval → publish"
-                            name.startsWith("Approval") -> "Safety gate for every workflow"
-                            name.startsWith("Weekly") -> "Search Console gaps → article ideas"
-                            else -> "Re-queue your best post with a fresh caption"
-                        }, color = Muted, fontSize = 12.sp)
-                    }
-                    Switch(on, { v -> update { it.copy(automation = it.automation + (name to v)) } })
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun CampaignScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
@@ -3169,7 +3153,7 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
 @Composable
 fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit,
                     updateStatus: String? = null, onCheckUpdate: () -> Unit = {}) {
-    val providers = listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode", "FASHN AI", "Replicate")
+    val providers = listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode", "TokenRouter", "FASHN AI", "Replicate")
     var expandedProvider by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     var pendingImport by remember { mutableStateOf<AppData?>(null) }
@@ -3198,19 +3182,15 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             }
         }
     }
+    val workspaceListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val workspaceScope = rememberCoroutineScope()
     Screen("Workspace") {
-        LazyColumn {
+        LazyColumn(state = workspaceListState) {
             item {
+                // Social accounts first (user request), above AI providers.
+                SocialAccountsSection(d, update, toast)
                 SectionLabel("Settings")
                 MenuRow(Icons.Filled.Language, "Website", "WordPress sites for publishing") { go(Sub.Websites) }
-                SectionLabel("Appearance")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Light", "Dark", "System").forEach { m ->
-                        Chip(m, d.themeMode == m) { update { it.copy(themeMode = m) } }
-                    }
-                }
-                Text("Dark mode applies instantly across the whole app.",
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 SectionLabel("Publishing mode")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Manual", "Approval", "Automatic").forEach { m ->
@@ -3232,16 +3212,26 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 Text("Tap a provider to open it. Paste a key → Save key → pick a model; it closes by itself.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
             }
-            items(providers) { p ->
+            items(providers, key = { it }) { p ->
                 ProviderCard(p, d, update, toast,
                     expanded = expandedProvider == p,
                     onToggle = { expandedProvider = if (expandedProvider == p) null else p },
-                    onCollapse = { if (expandedProvider == p) expandedProvider = null })
+                    onCollapse = {
+                        // Preserve scroll position: collapsing must not jump
+                        // the page (previously scrolled to bottom on save).
+                        val idx = workspaceListState.firstVisibleItemIndex
+                        val off = workspaceListState.firstVisibleItemScrollOffset
+                        if (expandedProvider == p) expandedProvider = null
+                        workspaceScope.launch {
+                            kotlinx.coroutines.delay(60)
+                            workspaceListState.scrollToItem(idx, off)
+                        }
+                    })
             }
             item {
                 Text("Keys are stored only on this phone in this build (app-private storage), are sent only to the provider's official API, and are never shown again in full or logged. Before public release they move to encrypted storage + your backend vault. Never share a key in chat.",
                     color = Muted, fontSize = 12.sp)
-                SocialAccountsSection(d, update, toast)
+                AiUsageSection(d, update, toast)
                 SectionLabel("Backup")
                 Text("Export everything — brands, websites, drafts, posts, accounts, " +
                     "saved captions, API keys and settings — into one file. Import it on a " +
@@ -3399,7 +3389,9 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
             when (val r = Ai.loadModels(provider, key)) {
                 is Ai.Result.Ok -> {
                     models = r.value; statusOk = true
-                    status = "✓ API key works. Showing latest ${r.value.size} models."
+                    status = "✓ Test successful. Showing latest ${r.value.size} models."
+                    update { it.copy(providerTestedAt = it.providerTestedAt +
+                        (provider to System.currentTimeMillis().toString())) }
                     AppLog.log("Provider test OK: $provider")
                 }
                 is Ai.Result.Err -> { statusOk = false; status = r.message }
@@ -3414,29 +3406,33 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
         onCollapse()
     }
 
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).animateContentSize()
-        .clip(RoundedCornerShape(26.dp)).background(Card)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)
+        .clip(RoundedCornerShape(26.dp)).background(Card)
+        .border(1.dp, Hairline, RoundedCornerShape(26.dp))) {
         Row(Modifier.fillMaxWidth().clickable { onToggle() }.padding(18.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(provider, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
+                    Text(provider, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                        color = Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
                     if (provider == d.defaultTextProvider) {
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
                             .padding(horizontal = 8.dp, vertical = 3.dp)) {
-                            Text("DEFAULT TEXT", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = OnAccent) }
+                            Text("DEFAULT", fontSize = 9.sp, maxLines = 1,
+                                fontWeight = FontWeight.SemiBold, color = OnAccent) }
                     }
                 }
                 Text(selectedModel.ifBlank { "No model selected" },
-                    color = Muted, fontSize = 12.sp, maxLines = 1,
+                    color = Muted, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 3.dp))
             }
             Box(Modifier.clip(RoundedCornerShape(50))
                 .background(if (connected) Accent else Soft)
                 .padding(horizontal = 10.dp, vertical = 5.dp)) {
                 Text(if (connected) "Connected" else "Not connected",
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     color = if (connected) OnAccent else Muted) }
             Spacer(Modifier.width(10.dp))
             Box(Modifier.size(32.dp).clip(CircleShape).background(Soft), Alignment.Center) {
@@ -3446,7 +3442,8 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
         }
         if (confirmDeleteKey) DeleteKeyDialog(provider, onConfirm = {
             update { it.copy(apiKeys = it.apiKeys - provider,
-                selectedModels = it.selectedModels - provider) }
+                selectedModels = it.selectedModels - provider,
+                providerTestedAt = it.providerTestedAt - provider) }
             key = ""; manualModel = ""; models = emptyList()
             status = "Key deleted — not connected."; statusOk = false
             confirmDeleteKey = false
@@ -3455,13 +3452,30 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
         }, onDismiss = { confirmDeleteKey = false })
         if (expanded) {
             Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
-                Field(key, { key = it }, "$provider API key", password = true)
-                if (provider in listOf("Groq", "OpenRouter", "OpenCode"))
+                Field(key, { key = it
+                        if (it.trim() != savedKey && d.providerTestedAt.containsKey(provider))
+                            update { data -> data.copy(providerTestedAt =
+                                data.providerTestedAt - provider) }
+                    }, "$provider API key", password = true)
+                if (provider in listOf("Groq", "OpenRouter", "OpenCode", "TokenRouter"))
                     Text(when (provider) {
                         "Groq" -> "Free key at console.groq.com/keys — very fast open models."
-                        "OpenRouter" -> "One key for hundreds of models — openrouter.ai/settings/keys."
+                        "OpenRouter" -> "One key for hundreds of models — openrouter.ai/keys. Endpoint is built in; only the key (sk-or-v1-…) is needed, no URL to enter."
+                        "TokenRouter" -> "Key from your TokenRouter console. Default endpoint api.tokenrouter.com/v1 — if your account is tokenrouter.io, change the base URL below."
                         else -> "OpenCode Zen gateway key from opencode.ai/console (pay-as-you-go credits; unified chat endpoint, beta)."
                     }, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                if (provider == "TokenRouter") {
+                    Spacer(Modifier.height(10.dp))
+                    var baseUrl by remember(provider) {
+                        mutableStateOf(d.providerBaseUrls[provider] ?: "https://api.tokenrouter.com/v1") }
+                    Field(baseUrl, { baseUrl = it }, "Base URL (TokenRouter)")
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = {
+                        update { it.copy(providerBaseUrls = it.providerBaseUrls +
+                            (provider to baseUrl.trim().trimEnd('/'))) }
+                        toast("TokenRouter base URL saved")
+                    }) { Text("Save base URL", color = Ink, fontWeight = FontWeight.SemiBold) }
+                }
                 Text(when {
                         connected && key.trim() == savedKey -> "✓ Key saved on this phone"
                         connected -> "Key saved — you have unsaved changes"
@@ -3469,6 +3483,20 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                     },
                     color = if (connected && key.trim() == savedKey) Green else Muted,
                     fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                d.providerTestedAt[provider]?.toLongOrNull()?.let { testedAt ->
+                    if (connected && key.trim() == savedKey) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(Soft).padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.CheckCircle, "Test successful",
+                                tint = Green, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Test successful · ${fmtDateTime(testedAt)}",
+                                color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Save key", Modifier.weight(1f)) { if (busy == null) saveKeyFlow() }
@@ -3497,8 +3525,14 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                 }
                 status?.let { st ->
                     Spacer(Modifier.height(10.dp))
-                    Text(st, color = if (statusOk) Green else Ink, fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(if (statusOk) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                            null, tint = if (statusOk) Green else Color(0xFFDC2626),
+                            modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(st, color = if (statusOk) Green else Ink, fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    }
                 }
                 if (canList) {
                     Spacer(Modifier.height(14.dp))

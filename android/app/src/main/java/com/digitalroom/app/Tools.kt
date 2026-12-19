@@ -233,7 +233,11 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("reports", "Reports", Icons.Filled.Assessment, "Marketing", "client report pdf summary", Sub.Reports),
     ToolDef("invoices", "Invoices", Icons.Filled.ReceiptLong, "Marketing", "invoice quotation bill client payment", Sub.Invoices),
     // AI Studio
-    ToolDef("image", "AI Image", Icons.Filled.Image, "AI Studio", "image generate poster thumbnail", Sub.ImageStudio),
+    ToolDef("image", "AI Image", Icons.Filled.Image, "AI Studio", "image generate poster studio batch", Sub.ImageStudio()),
+    ToolDef("thumbnail", "Thumbnail", Icons.Filled.SmartDisplay, "AI Studio", "youtube thumbnail title 16:9", Sub.ImageStudio("Thumbnail")),
+    ToolDef("product", "Product Photo", Icons.Filled.PhotoCamera, "AI Studio", "product photo enhancer poster background", Sub.ImageStudio("Product")),
+    ToolDef("arena", "Model Arena", Icons.Filled.Compare, "AI Studio", "model arena compare gemini openai groq", Sub.Arena),
+    ToolDef("voice", "Voice", Icons.Filled.Mic, "Content", "voice note speech transcript caption blog", Sub.Voice),
     ToolDef("fashion", "Fashion", Icons.Filled.Checkroom, "AI Studio", "fashion try on garment", Sub.Fashion),
     ToolDef("prompts", "Prompts", Icons.Filled.Psychology, "AI Studio", "prompt library ai", Sub.PromptLibrary),
     ToolDef("bgremover", "BG Remover", Icons.Filled.ContentCut, "AI Studio", "background remover transparent cutout photo erase bg", Sub.BgRemover),

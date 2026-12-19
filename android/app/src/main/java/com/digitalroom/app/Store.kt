@@ -103,6 +103,19 @@ data class Invoice(
     val note: String, val createdAt: Long
 )
 
+// ---- v0.8.0 "AI power" models ----
+data class UsageEntry(
+    val id: String, val provider: String, val model: String,
+    val inputTokens: Long, val outputTokens: Long, val images: Int = 0,
+    val feature: String = "AI", val createdAt: Long = 0
+)
+data class Recipe(
+    val id: String, val name: String, val action: String, // Caption ideas|Hook ideas|SEO ideas|Content ideas
+    val topic: String, val frequency: String, // Daily | Weekly
+    val hour: Int = 9, val enabled: Boolean = true,
+    val lastRunAt: Long = 0, val createdAt: Long = 0
+)
+
 data class AppData(
     // Fresh installs start with one generic brand — no sample brand names.
     // Existing saved brand data is never touched by this default.
@@ -143,6 +156,11 @@ data class AppData(
     val competitors: List<Competitor> = emptyList(),
     val utmLinks: List<UtmLink> = emptyList(),
     val invoices: List<Invoice> = emptyList(),
+    val usageLog: List<UsageEntry> = emptyList(),
+    val aiPrices: Map<String, String> = emptyMap(), // "provider|model" -> "inputPer1M,outputPer1M" USD
+    val recipes: List<Recipe> = emptyList(),
+    val providerTestedAt: Map<String, String> = emptyMap(), // provider -> epoch millis of last successful Test API
+    val providerBaseUrls: Map<String, String> = emptyMap(), // editable base URL (TokenRouter)
     val automation: Map<String, Boolean> = mapOf(
         "New product → article + captions + image" to true,
         "Approval gate before publishing" to true,
@@ -241,6 +259,17 @@ object Store {
             put("taxPercent", it.taxPercent); put("discount", it.discount)
             put("currency", it.currency); put("status", it.status); put("note", it.note)
             put("createdAt", it.createdAt) }) } })
+        put("usageLog", JSONArray().apply { d.usageLog.forEach { put(JSONObject().apply {
+            put("id", it.id); put("provider", it.provider); put("model", it.model)
+            put("inputTokens", it.inputTokens); put("outputTokens", it.outputTokens)
+            put("images", it.images); put("feature", it.feature); put("createdAt", it.createdAt) }) } })
+        put("aiPrices", JSONObject(d.aiPrices))
+        put("providerTestedAt", JSONObject(d.providerTestedAt))
+        put("providerBaseUrls", JSONObject(d.providerBaseUrls))
+        put("recipes", JSONArray().apply { d.recipes.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("action", it.action)
+            put("topic", it.topic); put("frequency", it.frequency); put("hour", it.hour)
+            put("enabled", it.enabled); put("lastRunAt", it.lastRunAt); put("createdAt", it.createdAt) }) } })
         put("automation", JSONObject(d.automation))
     }
 
@@ -248,7 +277,7 @@ object Store {
     fun backupEncode(d: AppData, version: String, exportedAt: Long): String =
         JSONObject().apply {
             put("app", "DigitalRoom"); put("type", "backup")
-            put("version", version); put("exportedAt", exportedAt); put("schema", 3)
+            put("version", version); put("exportedAt", exportedAt); put("schema", 4)
             put("data", encode(d))
         }.toString(2)
 
@@ -374,6 +403,17 @@ object Store {
                     r.optDouble("taxPercent"), r.optDouble("discount"),
                     r.optString("currency", "NPR"), r.optString("status", "Draft"),
                     r.optString("note"), r.optLong("createdAt")) },
+            usageLog = (0 until arr("usageLog").length()).map { val r = arr("usageLog").getJSONObject(it)
+                UsageEntry(r.optString("id"), r.optString("provider"), r.optString("model"),
+                    r.optLong("inputTokens"), r.optLong("outputTokens"), r.optInt("images"),
+                    r.optString("feature", "AI"), r.optLong("createdAt")) },
+            aiPrices = strMap("aiPrices"),
+            providerTestedAt = strMap("providerTestedAt"),
+            providerBaseUrls = strMap("providerBaseUrls"),
+            recipes = (0 until arr("recipes").length()).map { val r = arr("recipes").getJSONObject(it)
+                Recipe(r.optString("id"), r.optString("name"), r.optString("action", "Caption ideas"),
+                    r.optString("topic"), r.optString("frequency", "Daily"), r.optInt("hour", 9),
+                    r.optBoolean("enabled", true), r.optLong("lastRunAt"), r.optLong("createdAt")) },
             automation = boolMap("automation")
         )
     }
