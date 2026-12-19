@@ -35,8 +35,19 @@ and approval before anything goes live.
 - **Caption Generator** (Tools, above Hashtag Generator) — topic + platform +
   tone → 6 caption variations; copying a caption **auto-saves** it to Saved
   Captions for later (copy again / use in Social Composer / delete).
-- **Hashtag Generator** (Home → Tools) — paste a caption, AI returns
-  6 variations × exactly 5 hashtags, numbered, each with Copy / Use-in-caption.
+- **Hashtag Generator + Hashtag Bank** — paste a caption, AI returns
+  6 variations × exactly 5 hashtags; save named sets to the bank and reuse.
+- **Create faster tools (v0.5)** — Repurpose Engine (one post → carousel,
+  Reel script, TikTok hooks, X thread, LinkedIn), Hook Generator, Comment
+  Reply Assistant, DM Scripts, Ad Copy (Facebook/Google A/B sets), Email
+  Campaign Writer (10 subject lines + body), WhatsApp Broadcast Writer,
+  Video Script Writer and a Prompt Library (starter pack + your prompts,
+  run in-app). Copying any result auto-saves it.
+- **Caption Bank Pro** — search, categories, favourites and use counts.
+- **Brand Voice** — paste sample posts in Brands; AI learns your style and
+  every generator writes in that voice.
+- **Tool catalogue** — Create tab with search + categories; long-press a
+  tile to pin it to Home favourites (max 8).
 - **AI providers (BYOK)** — collapsible provider cards in Workspace: tap to
   open, paste your Gemini / OpenAI / Replicate key, **Save key** (models load
   automatically, latest 8 shown), pick a model and the card closes itself.

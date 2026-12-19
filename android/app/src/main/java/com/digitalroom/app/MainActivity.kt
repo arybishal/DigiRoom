@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -145,6 +146,15 @@ sealed interface Sub {
     data object Automation : Sub
     data object Hashtag : Sub
     data object CaptionGen : Sub
+    data object Repurpose : Sub
+    data object Hooks : Sub
+    data object Replies : Sub
+    data object DmScripts : Sub
+    data object AdCopy : Sub
+    data object EmailWriter : Sub
+    data object WhatsAppWriter : Sub
+    data object PromptLibrary : Sub
+    data object VideoScript : Sub
 }
 
 @Composable
@@ -251,7 +261,7 @@ fun DigitalRoomApp() {
                     }) { t ->
                     when (t) {
                         Tab.Home -> HomeScreen(d, ::update, { sub = it }, { tab = it })
-                        Tab.Create -> CreateScreen({ sub = it })
+                        Tab.Create -> CreateScreen(d, ::update, { sub = it }, { tab = it }, ::toast)
                         Tab.Calendar -> CalendarScreen(d, ::update, { sub = it }, ::toast)
                         Tab.Assets -> AssetsScreen(d, ::update, ::toast)
                         Tab.Workspace -> WorkspaceScreen(d, ::update, { sub = it }, ::toast, updateStatus) { checkUpdates(manual = true) }
@@ -273,7 +283,25 @@ fun DigitalRoomApp() {
                 Sub.Analytics -> AnalyticsScreen(d, { sub = null })
                 Sub.Brands -> BrandsScreen(d, ::update, { sub = null }, ::toast)
                 Sub.Automation -> AutomationScreen(d, ::update, { sub = null })
-                Sub.Hashtag -> HashtagScreen(d, { sub = null }, { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.Hashtag -> HashtagScreen(d, ::update, { sub = null }, { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.Repurpose -> RepurposeScreen(d, ::update, { sub = it }, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.Hooks -> HooksScreen(d, ::update, { sub = it }, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.Replies -> RepliesScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.DmScripts -> DmScriptsScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.AdCopy -> AdCopyScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.EmailWriter -> EmailWriterScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.WhatsAppWriter -> WhatsAppWriterScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.PromptLibrary -> PromptLibraryScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.VideoScript -> VideoScriptScreen(d, ::update, { sub = it }, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
                 Sub.CaptionGen -> CaptionGenScreen(d, ::update, { sub = it }, { sub = null }, ::toast) { tab = it; sub = null }
             }
         }
@@ -710,9 +738,12 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
 }
 
 /** Compact square tile for Home Tools/Modules grids (charcoal on black). */
-@Composable fun HomeTile(modifier: Modifier, icon: ImageVector, label: String, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable fun HomeTile(modifier: Modifier, icon: ImageVector, label: String,
+                       onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(modifier.height(98.dp).clip(RoundedCornerShape(22.dp)).background(Charcoal)
-        .clickable { onClick() }.padding(horizontal = 6.dp, vertical = 12.dp),
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft), Alignment.Center) {
@@ -728,7 +759,7 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
     tiles.chunked(4).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             row.forEach { (icon, label, action) ->
-                HomeTile(Modifier.weight(1f), icon, label, action)
+                HomeTile(Modifier.weight(1f), icon, label, onClick = action)
             }
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
@@ -837,17 +868,29 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     Icon(Icons.Filled.ChevronRight, null, tint = TrueBlack)
                 }
             }
-            SectionLabel("Tools", color = Color.White)
-            TileGrid(listOf(
-                Triple(Icons.Filled.ChatBubble, "Caption Gen") { go(Sub.CaptionGen) },
-                Triple(Icons.Filled.Tag, "Hashtags") { go(Sub.Hashtag) },
-                Triple(Icons.Filled.Article, "Blog Writer") { go(Sub.BlogNew) },
-                Triple(Icons.Filled.Share, "Social Post") { go(Sub.Composer(null)) },
-                Triple(Icons.Filled.Checkroom, "Fashion") { go(Sub.Fashion) },
-                Triple(Icons.Filled.Image, "AI Image") { go(Sub.ImageStudio) },
-                Triple(Icons.Filled.Campaign, "Campaign") { go(Sub.Campaign) },
-                Triple(Icons.Filled.Edit, "Drafts") { go(Sub.Editor(null)) }
-            ))
+            SectionLabel("Favourite tools", color = Color.White)
+            val favIds = d.pinnedTools.ifEmpty { DEFAULT_PINNED }.take(8)
+            val favTools = favIds.mapNotNull { toolById(it) }
+            favTools.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { t ->
+                        HomeTile(Modifier.weight(1f), t.icon, t.title) {
+                            t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) }
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Charcoal)
+                .clickable { goTab(Tab.Create) }.padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Apps, null, tint = Lime, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("All tools — search & pin favourites", fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.ChevronRight, null, tint = Color.White)
+            }
             SectionLabel("Modules", color = Color.White)
             TileGrid(listOf(
                 Triple(Icons.Filled.DateRange, "Calendar") { goTab(Tab.Calendar) },
@@ -869,19 +912,65 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
 }
 
 // ---------- Create ----------
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun CreateScreen(go: (Sub) -> Unit) {
+fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit,
+                 goTab: (Tab) -> Unit, toast: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val pinned = d.pinnedTools.ifEmpty { DEFAULT_PINNED }
+    fun togglePin(t: ToolDef) {
+        update { data ->
+            val cur = data.pinnedTools.ifEmpty { DEFAULT_PINNED }
+            data.copy(pinnedTools = if (t.id in cur) cur - t.id else (cur + t.id).take(8))
+        }
+        toast(if (t.id in pinned) "${t.title} removed from Home favourites"
+              else "${t.title} pinned to Home (max 8)")
+    }
     Screen("Create") {
-        Text("What are we making today?", fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-        Spacer(Modifier.height(16.dp))
-        MenuRow(Icons.Filled.Article, "New blog post", "Expert Blog Writer template applied") { go(Sub.BlogNew) }
-        MenuRow(Icons.Filled.Edit, "Blank draft", "Write freely, save locally") { go(Sub.Editor(null)) }
-        MenuRow(Icons.Filled.Share, "Social post", "Caption + platforms + schedule") { go(Sub.Composer(null)) }
-        MenuRow(Icons.Filled.Image, "AI image", "Product shots, posters, thumbnails") { go(Sub.ImageStudio) }
-        MenuRow(Icons.Filled.Checkroom, "Fashion try-on", "Model photo + garment photo") { go(Sub.Fashion) }
-        MenuRow(Icons.Filled.Campaign, "Campaign", "One idea → article + social drafts") { go(Sub.Campaign) }
-        MenuRow(Icons.Filled.ChatBubble, "Caption Generator", "Topic in → 6 captions, copied ones auto-save") { go(Sub.CaptionGen) }
-        MenuRow(Icons.Filled.Tag, "Hashtag Generator", "Caption in → 6 sets of 5 hashtags") { go(Sub.Hashtag) }
+        LazyColumn {
+            item {
+                Text("What are we making today?", fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp, color = Ink)
+                Spacer(Modifier.height(14.dp))
+                Field(query, { query = it }, "Search tools…")
+                Text("Long-press a tile to pin / unpin it on Home.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+            val visible = ToolRegistry.filter { t ->
+                query.isBlank() || t.title.contains(query, true) ||
+                    t.keywords.contains(query, true) || t.category.contains(query, true)
+            }
+            if (visible.isEmpty()) item {
+                Text("No tool matches \"$query\".", color = Muted, fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 20.dp))
+            }
+            TOOL_CATEGORIES.forEach { cat ->
+                val tools = visible.filter { it.category == cat }
+                if (tools.isNotEmpty()) {
+                    item { SectionLabel(cat) }
+                    item {
+                        tools.chunked(4).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { t ->
+                                    Box(Modifier.weight(1f)) {
+                                        HomeTile(Modifier.fillMaxWidth(), t.icon, t.title,
+                                            onLongClick = { togglePin(t) }) {
+                                            t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) }
+                                        }
+                                        if (t.id in pinned) Box(
+                                            Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                                .size(10.dp).clip(CircleShape).background(Lime))
+                                    }
+                                }
+                                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
     }
 }
 
@@ -2249,6 +2338,22 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
     var website by remember { mutableStateOf("") }
     var color by remember { mutableStateOf("#506930") }
     val colors = listOf("#506930", "#0A0A0A", "#1F4D2E", "#363636", "#7A4A21", "#274156")
+    // Brand Voice (v0.5) for the active brand
+    val voiceBrand = d.activeBrand
+    var audience by remember(voiceBrand.id) { mutableStateOf(voiceBrand.audience) }
+    var toneWords by remember(voiceBrand.id) { mutableStateOf(voiceBrand.toneWords) }
+    var samples by remember(voiceBrand.id) {
+        mutableStateOf(voiceBrand.voiceSamples.joinToString("\n---\n")) }
+    var summary by remember(voiceBrand.id) { mutableStateOf(voiceBrand.voiceSummary) }
+    var voiceBusy by remember { mutableStateOf(false) }
+    val voiceScope = rememberCoroutineScope()
+    fun saveVoice(newSummary: String = summary) {
+        val sampleList = samples.split("---").map { it.trim() }.filter { it.isNotBlank() }
+        update { data -> data.copy(brands = data.brands.map { b ->
+            if (b.id == voiceBrand.id) b.copy(voiceSamples = sampleList,
+                voiceSummary = newSummary.trim(), audience = audience.trim(),
+                toneWords = toneWords.trim()) else b }) }
+    }
     Screen("Brands", onBack = back) {
         LazyColumn {
             items(d.brands) { b ->
@@ -2285,6 +2390,43 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
                     editId = null; name = ""; website = ""; color = "#506930"; showAdd = true }
                 Text("Each brand stays isolated: its own accounts, rules, assets and permissions.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                SectionLabel("Brand Voice — ${voiceBrand.name}")
+                Text("Paste 2-5 of your best posts. AI learns the style, and every generator " +
+                    "(captions, hooks, ads, scripts…) writes in this voice automatically.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(12.dp))
+                Field(audience, { audience = it }, "Audience (e.g. young moms in Kathmandu)")
+                Spacer(Modifier.height(10.dp))
+                Field(toneWords, { toneWords = it }, "Tone words (e.g. friendly, bold, simple)")
+                Spacer(Modifier.height(10.dp))
+                Field(samples, { samples = it }, "Sample posts — separate each with ---",
+                    singleLine = false, minLines = 5)
+                Spacer(Modifier.height(12.dp))
+                PillButton(if (voiceBusy) "Analysing voice…" else "Analyse my voice with AI",
+                    Modifier.fillMaxWidth()) {
+                    if (voiceBusy) return@PillButton
+                    val sampleList = samples.split("---").map { it.trim() }.filter { it.isNotBlank() }
+                    if (sampleList.isEmpty()) { toast("Paste at least one sample post first"); return@PillButton }
+                    val provider = d.defaultTextProvider
+                    voiceBusy = true
+                    voiceScope.launch {
+                        when (val r = Ai.generateText(provider, d.apiKeys[provider] ?: "",
+                                d.selectedModels[provider] ?: "", voiceSummaryPrompt(sampleList))) {
+                            is Ai.Result.Ok -> { summary = r.value; saveVoice(r.value)
+                                toast("Voice learned & saved") }
+                            is Ai.Result.Err -> toast(r.message)
+                        }
+                        voiceBusy = false
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Field(summary, { summary = it }, "Voice summary (editable)",
+                    singleLine = false, minLines = 4)
+                Spacer(Modifier.height(10.dp))
+                PillButton("Save voice profile", Modifier.fillMaxWidth(), dark = false) {
+                    saveVoice(); toast("Voice profile saved")
+                }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -2418,6 +2560,9 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
     var includeHashtags by remember { mutableStateOf(true) }
     var results by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var category by remember { mutableStateOf("General") }
+    var bankQuery by remember { mutableStateOf("") }
+    var bankCategory by remember { mutableStateOf("All") }
     val provider = d.defaultTextProvider
     val hasKey = !d.apiKeys[provider].isNullOrBlank()
     val hasModel = !d.selectedModels[provider].isNullOrBlank()
@@ -2428,7 +2573,7 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
         update { data ->
             if (data.savedCaptions.any { it.text.trim() == clean }) data
             else data.copy(savedCaptions = listOf(SavedCaption(newId(), clean, platform, tone,
-                data.activeBrandId, System.currentTimeMillis())) + data.savedCaptions)
+                data.activeBrandId, System.currentTimeMillis(), category = category)) + data.savedCaptions)
         }
     }
 
@@ -2458,6 +2603,12 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                             uncheckedThumbColor = Muted, uncheckedTrackColor = Soft,
                             uncheckedBorderColor = Hairline))
                 }
+                SectionLabel("Save category")
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("General", "Product", "Offer", "Educational", "Festival", "Testimonial")
+                        .forEach { c -> Chip(c, category == c) { category = c } }
+                }
                 Spacer(Modifier.height(14.dp))
                 if (!hasKey || !hasModel) {
                     CardBox(Modifier.fillMaxWidth()) {
@@ -2476,7 +2627,8 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                         scope.launch {
                             when (val r = Ai.generateText(provider, d.apiKeys[provider] ?: "",
                                     d.selectedModels[provider] ?: "",
-                                    Ai.captionPrompt(topic.trim(), platform, tone, includeHashtags))) {
+                                    Ai.captionPrompt(topic.trim(), platform, tone, includeHashtags) +
+                                        brandVoiceContext(d))) {
                                 is Ai.Result.Ok -> {
                                     results = parseCaptionVariations(r.value)
                                     if (results.isEmpty()) toast("AI reply could not be read — try again")
@@ -2505,26 +2657,53 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                     }
                 }
             }
-            item { SectionLabel("Saved captions") }
-            if (d.savedCaptions.isEmpty()) {
+            item {
+                SectionLabel("Caption Bank")
+                Field(bankQuery, { bankQuery = it }, "Search saved captions")
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (listOf("All", "Favorites") +
+                        d.savedCaptions.map { it.category }.filter { it.isNotBlank() }.distinct())
+                        .forEach { c -> Chip(c, bankCategory == c) { bankCategory = c } }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            val bank = filterCaptions(d.savedCaptions, bankQuery, bankCategory)
+            if (bank.isEmpty()) {
                 item {
-                    Text("No saved captions yet. Generate captions above — every caption you " +
-                        "copy is saved here automatically for later use.",
-                        color = Muted, fontSize = 12.sp)
+                    Text(if (d.savedCaptions.isEmpty())
+                            "No saved captions yet. Generate captions above — every caption you copy is saved here automatically."
+                         else "No captions match your search / filter.",
+                        color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
-            items(d.savedCaptions.sortedByDescending { it.createdAt }) { cap ->
+            items(bank) { cap ->
+                fun bumpUse() = update { it.copy(savedCaptions = it.savedCaptions.map { x ->
+                    if (x.id == cap.id) x.copy(useCount = x.useCount + 1) else x }) }
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                    Text(cap.text, fontSize = 14.sp, color = Ink)
-                    Spacer(Modifier.height(6.dp))
-                    Text("${cap.platform} · ${cap.tone} · ${fmtDateTime(cap.createdAt)}",
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(cap.text, fontSize = 14.sp, lineHeight = 20.sp, color = Ink,
+                            modifier = Modifier.weight(1f))
+                        IconButton(onClick = {
+                            update { it.copy(savedCaptions = it.savedCaptions.map { x ->
+                                if (x.id == cap.id) x.copy(favorite = !x.favorite) else x }) }
+                        }) {
+                            Icon(if (cap.favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                "Favorite", tint = if (cap.favorite) Green else Muted)
+                        }
+                    }
+                    Text("${cap.platform} · ${cap.tone}" +
+                        (if (cap.category.isNotBlank()) " · ${cap.category}" else "") +
+                        (if (cap.useCount > 0) " · used ${cap.useCount}×" else "") +
+                        " · ${fmtDateTime(cap.createdAt)}",
                         color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton("Copy", Modifier.weight(1f), dark = false) {
-                            clipboard.setText(AnnotatedString(cap.text)); toast("Copied") }
+                            clipboard.setText(AnnotatedString(cap.text)); bumpUse(); toast("Copied") }
                         PillButton("Use in Composer", Modifier.weight(1f)) {
-                            go(Sub.Composer(null, cap.text)) }
+                            bumpUse(); go(Sub.Composer(null, cap.text)) }
                         IconButton(onClick = {
                             update { it.copy(savedCaptions =
                                 it.savedCaptions.filter { x -> x.id != cap.id }) }
@@ -2538,13 +2717,16 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
 }
 
 @Composable
-fun HashtagScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
+fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -> Unit,
+                  goWorkspace: () -> Unit, toast: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var caption by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var variations by remember { mutableStateOf<List<List<String>>>(emptyList()) }
+    var bankName by remember { mutableStateOf("") }
+    var bankQuery by remember { mutableStateOf("") }
     val provider = d.defaultTextProvider
     val model = d.selectedModels[provider] ?: ""
     val hasKey = !d.apiKeys[provider].isNullOrBlank()
@@ -2553,7 +2735,7 @@ fun HashtagScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit, toast: 
         if (caption.isBlank()) { toast("Paste your caption first"); return }
         loading = true; error = null
         scope.launch {
-            when (val r = Ai.generateText(provider, d.apiKeys[provider] ?: "", model, Ai.hashtagPrompt(caption.trim()))) {
+            when (val r = Ai.generateText(provider, d.apiKeys[provider] ?: "", model, Ai.hashtagPrompt(caption.trim()) + brandVoiceContext(d))) {
                 is Ai.Result.Ok -> {
                     val parsed = parseHashtagVariations(r.value)
                     if (parsed.isEmpty()) error = "AI reply could not be read as hashtag sets. Tap Regenerate."
@@ -2632,8 +2814,55 @@ fun HashtagScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit, toast: 
                             toast("Added to caption and copied — paste anywhere")
                         }
                     }
+                    PillButton("Save to Hashtag Bank", Modifier.fillMaxWidth().padding(top = 8.dp),
+                        dark = false) {
+                        update { data ->
+                            if (data.hashtagSets.any { it.tags == tags }) data
+                            else data.copy(hashtagSets = listOf(HashtagSet(newId(),
+                                bankName.trim().ifBlank { "Set ${data.hashtagSets.size + 1}" },
+                                tags, data.activeBrandId, System.currentTimeMillis())) + data.hashtagSets)
+                        }
+                        toast("Saved to Hashtag Bank")
+                    }
                 }
             }
+            item {
+                SectionLabel("Hashtag Bank")
+                Field(bankName, { bankName = it }, "Name for next saved set (e.g. Shoes, Festival)")
+                Spacer(Modifier.height(10.dp))
+                Field(bankQuery, { bankQuery = it }, "Search bank")
+                Spacer(Modifier.height(10.dp))
+                if (d.hashtagSets.isEmpty()) Text(
+                    "No saved sets yet. Generate above and tap Save to Hashtag Bank — reuse your best sets anytime.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            items(d.hashtagSets.filter { set ->
+                bankQuery.isBlank() || set.name.contains(bankQuery, true) ||
+                    set.tags.any { it.contains(bankQuery, true) }
+            }) { set ->
+                val line = set.tags.joinToString(" ")
+                CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text(set.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
+                    Text(line, fontSize = 13.sp, lineHeight = 18.sp, color = Muted,
+                        modifier = Modifier.padding(top = 4.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("Copy", Modifier.weight(1f)) {
+                            clipboard.setText(AnnotatedString(line)); toast("Copied") }
+                        PillButton("Add to caption", Modifier.weight(1f), dark = false) {
+                            val base = caption.trim()
+                            caption = if (base.isBlank()) line else "$base\n\n$line"
+                            clipboard.setText(AnnotatedString(caption))
+                            toast("Added to caption and copied")
+                        }
+                        IconButton(onClick = {
+                            update { it.copy(hashtagSets = it.hashtagSets.filter { x -> x.id != set.id }) }
+                            toast("Deleted")
+                        }) { Icon(Icons.Filled.Delete, "Delete set", tint = Muted) }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }

@@ -15,7 +15,12 @@ fun newId(): String = UUID.randomUUID().toString().take(12)
 
 const val DEFAULT_GITHUB_REPO = "arybishal/DigiRoom"
 
-data class Brand(val id: String, val name: String, val website: String, val colorHex: String)
+data class Brand(val id: String, val name: String, val website: String, val colorHex: String,
+                 // Brand Voice (v0.5): learned from the user's own sample posts.
+                 val voiceSamples: List<String> = emptyList(),
+                 val voiceSummary: String = "",
+                 val audience: String = "",
+                 val toneWords: String = "")
 data class Rule(val id: String, val text: String, val scope: String, val enabled: Boolean)
 data class Draft(val id: String, val title: String, val body: String, val brandId: String, val updated: Long,
                  val templateId: String = "expert",
@@ -38,7 +43,27 @@ data class SocialAccount(
 
 data class SavedCaption(
     val id: String, val text: String, val platform: String, val tone: String,
+    val brandId: String, val createdAt: Long,
+    // Caption Bank Pro (v0.5)
+    val category: String = "",
+    val favorite: Boolean = false,
+    val useCount: Int = 0
+)
+
+/** One saved text output from any AI tool (hooks, replies, ads, scripts…). */
+data class Snippet(
+    val id: String, val kind: String, val title: String, val text: String,
+    val brandId: String, val createdAt: Long, val favorite: Boolean = false
+)
+
+data class HashtagSet(
+    val id: String, val name: String, val tags: List<String>,
     val brandId: String, val createdAt: Long
+)
+
+data class PromptItem(
+    val id: String, val title: String, val category: String, val text: String,
+    val favorite: Boolean = false, val createdAt: Long = 0
 )
 data class AssetItem(val id: String, val uri: String, val label: String)
 
@@ -72,6 +97,10 @@ data class AppData(
     val autoUpdateCheck: Boolean = true,
     val socialAccounts: List<SocialAccount> = emptyList(),
     val savedCaptions: List<SavedCaption> = emptyList(),
+    val savedSnippets: List<Snippet> = emptyList(),
+    val hashtagSets: List<HashtagSet> = emptyList(),
+    val prompts: List<PromptItem> = emptyList(),
+    val pinnedTools: List<String> = emptyList(),
     val automation: Map<String, Boolean> = mapOf(
         "New product → article + captions + image" to true,
         "Approval gate before publishing" to true,
@@ -97,7 +126,9 @@ object Store {
 
     fun encode(d: AppData): JSONObject = JSONObject().apply {
         put("brands", JSONArray().apply { d.brands.forEach { put(JSONObject().apply {
-            put("id", it.id); put("name", it.name); put("website", it.website); put("colorHex", it.colorHex) }) } })
+            put("id", it.id); put("name", it.name); put("website", it.website); put("colorHex", it.colorHex)
+            put("voiceSamples", JSONArray(it.voiceSamples)); put("voiceSummary", it.voiceSummary)
+            put("audience", it.audience); put("toneWords", it.toneWords) }) } })
         put("activeBrandId", d.activeBrandId)
         put("rules", JSONArray().apply { d.rules.forEach { put(JSONObject().apply {
             put("id", it.id); put("text", it.text); put("scope", it.scope); put("enabled", it.enabled) }) } })
@@ -130,7 +161,18 @@ object Store {
             put("brandId", it.brandId); put("createdAt", it.createdAt) }) } })
         put("savedCaptions", JSONArray().apply { d.savedCaptions.forEach { put(JSONObject().apply {
             put("id", it.id); put("text", it.text); put("platform", it.platform); put("tone", it.tone)
+            put("brandId", it.brandId); put("createdAt", it.createdAt)
+            put("category", it.category); put("favorite", it.favorite); put("useCount", it.useCount) }) } })
+        put("savedSnippets", JSONArray().apply { d.savedSnippets.forEach { put(JSONObject().apply {
+            put("id", it.id); put("kind", it.kind); put("title", it.title); put("text", it.text)
+            put("brandId", it.brandId); put("createdAt", it.createdAt); put("favorite", it.favorite) }) } })
+        put("hashtagSets", JSONArray().apply { d.hashtagSets.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("tags", JSONArray(it.tags))
             put("brandId", it.brandId); put("createdAt", it.createdAt) }) } })
+        put("prompts", JSONArray().apply { d.prompts.forEach { put(JSONObject().apply {
+            put("id", it.id); put("title", it.title); put("category", it.category); put("text", it.text)
+            put("favorite", it.favorite); put("createdAt", it.createdAt) }) } })
+        put("pinnedTools", JSONArray(d.pinnedTools))
         put("automation", JSONObject(d.automation))
     }
 
@@ -138,7 +180,7 @@ object Store {
     fun backupEncode(d: AppData, version: String, exportedAt: Long): String =
         JSONObject().apply {
             put("app", "DigitalRoom"); put("type", "backup")
-            put("version", version); put("exportedAt", exportedAt)
+            put("version", version); put("exportedAt", exportedAt); put("schema", 2)
             put("data", encode(d))
         }.toString(2)
 
@@ -161,8 +203,14 @@ object Store {
     fun decode(o: JSONObject): AppData {
         fun arr(name: String): JSONArray = o.optJSONArray(name) ?: JSONArray()
         val def = AppData()
+        fun strListOf(o: JSONObject, name: String): List<String> {
+            val a = o.optJSONArray(name) ?: return emptyList()
+            return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+        }
         val brands = (0 until arr("brands").length()).map { val b = arr("brands").getJSONObject(it)
-            Brand(b.getString("id"), b.getString("name"), b.optString("website"), b.optString("colorHex", "#0A0A0A")) }
+            Brand(b.getString("id"), b.getString("name"), b.optString("website"), b.optString("colorHex", "#0A0A0A"),
+                strListOf(b, "voiceSamples"), b.optString("voiceSummary"),
+                b.optString("audience"), b.optString("toneWords")) }
         val rules = (0 until arr("rules").length()).map { val r = arr("rules").getJSONObject(it)
             Rule(r.getString("id"), r.getString("text"), r.optString("scope", "Brand"), r.optBoolean("enabled", true)) }
         fun strList(o: JSONObject, name: String): List<String> {
@@ -214,7 +262,18 @@ object Store {
                     r.optString("brandId"), r.optLong("createdAt")) },
             savedCaptions = (0 until arr("savedCaptions").length()).map { val r = arr("savedCaptions").getJSONObject(it)
                 SavedCaption(r.getString("id"), r.optString("text"), r.optString("platform"),
-                    r.optString("tone"), r.optString("brandId"), r.optLong("createdAt")) },
+                    r.optString("tone"), r.optString("brandId"), r.optLong("createdAt"),
+                    r.optString("category"), r.optBoolean("favorite"), r.optInt("useCount")) },
+            savedSnippets = (0 until arr("savedSnippets").length()).map { val r = arr("savedSnippets").getJSONObject(it)
+                Snippet(r.getString("id"), r.optString("kind"), r.optString("title"), r.optString("text"),
+                    r.optString("brandId"), r.optLong("createdAt"), r.optBoolean("favorite")) },
+            hashtagSets = (0 until arr("hashtagSets").length()).map { val r = arr("hashtagSets").getJSONObject(it)
+                HashtagSet(r.getString("id"), r.optString("name"), strListOf(r, "tags"),
+                    r.optString("brandId"), r.optLong("createdAt")) },
+            prompts = (0 until arr("prompts").length()).map { val r = arr("prompts").getJSONObject(it)
+                PromptItem(r.getString("id"), r.optString("title"), r.optString("category"),
+                    r.optString("text"), r.optBoolean("favorite"), r.optLong("createdAt")) },
+            pinnedTools = strListOf(o, "pinnedTools"),
             automation = boolMap("automation")
         )
     }

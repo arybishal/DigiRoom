@@ -1,0 +1,108 @@
+package com.digitalroom.app
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ToolsTest {
+    @Test fun newFieldsRoundTrip() {
+        val d = AppData(
+            brands = listOf(Brand("b1", "My Brand", "", "#0A0A0A",
+                voiceSamples = listOf("post one", "post two"),
+                voiceSummary = "Friendly, short lines", audience = "young moms",
+                toneWords = "bold, simple")),
+            savedCaptions = listOf(SavedCaption("c1", "hello", "Instagram", "Fun", "b1", 1,
+                category = "Offer", favorite = true, useCount = 3)),
+            savedSnippets = listOf(Snippet("s1", "hook", "Hooks", "Stop scrolling!", "b1", 2, true)),
+            hashtagSets = listOf(HashtagSet("h1", "Shoes", listOf("#shoes", "#nepal"), "b1", 3)),
+            prompts = listOf(PromptItem("p1", "Mine", "Social", "Write [x]", true, 4)),
+            pinnedTools = listOf("hooks", "caption")
+        )
+        val back = Store.decode(Store.encode(d))
+        assertEquals(d.brands, back.brands)
+        assertEquals(d.savedCaptions, back.savedCaptions)
+        assertEquals(d.savedSnippets, back.savedSnippets)
+        assertEquals(d.hashtagSets, back.hashtagSets)
+        assertEquals(d.prompts, back.prompts)
+        assertEquals(d.pinnedTools, back.pinnedTools)
+    }
+
+    @Test fun oldJsonDecodesWithDefaults() {
+        val old = JSONObject("""{"brands":[{"id":"b1","name":"Old","website":"","colorHex":"#000000"}],
+            "savedCaptions":[{"id":"c1","text":"hi","platform":"Instagram","tone":"Fun",
+            "brandId":"b1","createdAt":5}]}""")
+        val d = Store.decode(old)
+        assertEquals("", d.brands[0].voiceSummary)
+        assertEquals(emptyList<String>(), d.brands[0].voiceSamples)
+        assertEquals("", d.savedCaptions[0].category)
+        assertFalse(d.savedCaptions[0].favorite)
+        assertEquals(0, d.savedCaptions[0].useCount)
+        assertTrue(d.savedSnippets.isEmpty() && d.hashtagSets.isEmpty() &&
+            d.prompts.isEmpty() && d.pinnedTools.isEmpty())
+    }
+
+    @Test fun backupIncludesNewData() {
+        val d = AppData(savedSnippets = listOf(Snippet("s1", "ad", "Ad", "Buy now", "b1", 1)),
+            pinnedTools = listOf("hooks"))
+        val restored = Store.backupDecode(Store.backupEncode(d, "0.5.0", 123))
+        assertNotNull(restored)
+        assertEquals(d.savedSnippets, restored!!.savedSnippets)
+        assertEquals(d.pinnedTools, restored.pinnedTools)
+    }
+
+    @Test fun parseListItemsNumberedAndBullets() {
+        assertEquals(listOf("one", "two lines\nhere", "three"),
+            parseListItems("1. one\n2. two lines\nhere\n3. three"))
+        assertEquals(listOf("a", "b"), parseListItems("- a\n- b"))
+        assertEquals(10, parseListItems((1..15).joinToString("\n") { "$it. hook $it" }, max = 10).size)
+    }
+
+    @Test fun parseSectionsMarkers() {
+        val text = "===HOOK===\nStop!\n===SCENES===\n1. Show product\n===CTA===\nFollow us"
+        val s = parseSections(text)
+        assertEquals(listOf("HOOK", "SCENES", "CTA"), s.map { it.first })
+        assertEquals("Stop!", s[0].second)
+        assertTrue(s[1].second.contains("Show product"))
+    }
+
+    @Test fun snippetDedupe() {
+        val a = Snippet("1", "hook", "t", "same", "b1", 1)
+        val b = Snippet("2", "hook", "t", "same", "b1", 2)
+        val c = Snippet("3", "reply", "t", "same", "b1", 3)
+        assertEquals(1, addSnippet(listOf(a), b).size)
+        assertEquals(2, addSnippet(listOf(a), c).size)
+    }
+
+    @Test fun captionBankFilter() {
+        val caps = listOf(
+            SavedCaption("1", "shoes sale", "Instagram", "Sales", "b1", 10, "Offer", false, 0),
+            SavedCaption("2", "shoes story", "TikTok", "Story", "b1", 20, "General", true, 5),
+            SavedCaption("3", "food post", "Instagram", "Fun", "b1", 30, "General", false, 0)
+        )
+        assertEquals(listOf("2"), filterCaptions(caps, "", "Favorites").map { it.id })
+        assertEquals(listOf("1"), filterCaptions(caps, "", "Offer").map { it.id })
+        // favorites first, then newest
+        assertEquals(listOf("2", "3", "1"), filterCaptions(caps, "", "All").map { it.id })
+        assertEquals(listOf("2", "1"), filterCaptions(caps, "shoes", "All").map { it.id })
+    }
+
+    @Test fun brandVoiceContextInjected() {
+        val d = AppData(brands = listOf(Brand("b1", "Shop", "", "#000",
+            voiceSummary = "Friendly Nepali mix", audience = "students", toneWords = "fun")))
+        val ctx = brandVoiceContext(d)
+        assertTrue(ctx.contains("Friendly Nepali mix"))
+        assertTrue(ctx.contains("students"))
+        assertTrue(ctx.contains("Never fabricate")) // enabled default rule
+        assertTrue(hookPrompt("shoes", "TikTok", "Curiosity").contains("10"))
+        assertTrue(repurposePrompt("blog").contains("===X THREAD==="))
+    }
+
+    @Test fun registryCoversNewToolsNoDupIds() {
+        val ids = ToolRegistry.map { it.id }
+        assertEquals(ids.size, ids.distinct().size)
+        listOf("repurpose", "hooks", "replies", "dm", "adcopy", "email", "whatsapp",
+            "prompts", "video").forEach { assertNotNull(toolById(it)) }
+        assertTrue(DEFAULT_PINNED.all { toolById(it) != null })
+        assertTrue(ToolRegistry.all { it.category in TOOL_CATEGORIES })
+    }
+}

@@ -12,6 +12,17 @@ exactly how each pattern maps onto DigitalRoom.
 
 ---
 
+## v3.2 changes (v0.5.0 "Create faster")
+- Create tab is the full tool catalogue: search field + category sections
+  (Social / Content / Marketing / AI Studio / Manage) of 4-col tile grids,
+  rendered from one ToolRegistry. Lime dot = pinned to Home; long-press a
+  tile to pin/unpin (max 8 favourites).
+- Home Tools grid → "Favourite tools" (pinned, defaults provided) +
+  "All tools" row to the catalogue. Modules grid unchanged.
+- All AI generator tools share one scaffold: intro, fields, chip rows,
+  lime Generate pill, result cards (Copy auto-saves / Save / Use),
+  Saved section. Honest no-key card with Go to Workspace.
+
 ## v3.1 changes (v0.4.1, from user screenshot feedback)
 
 - **Home is always black** (`#0A0A0A`) in both themes, exactly like reference
