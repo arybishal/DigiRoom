@@ -12,6 +12,19 @@ exactly how each pattern maps onto DigitalRoom.
 
 ---
 
+## v3.3 changes (v0.6.0 "Plan & sell")
+- Calendar tab is Calendar Pro: Month (Monday-first grid, lime selected day,
+  dot counts) / Week / List views on the black sheet, prev/next/Today, and a
+  "Best times to post" guidance card (labelled general guidance).
+- Post Preview dialog: white Instagram/Facebook mock cards and a black
+  9:16-ish TikTok mock, platform chips on top; opened from Composer and
+  Calendar post rows.
+- New Plan & sell tools (Bulk Schedule, Trends, Keywords, Landing Page,
+  UTM + QR, Competitors, Reports, Invoices) reuse the v3.2 scaffold, tile
+  catalogue and saved-snippets pattern; QR renders black-on-white in a
+  rounded card. SEO screen becomes SEO Toolkit with Meta / FAQ schema /
+  Internal links chips; Search Console card stays at the bottom.
+
 ## v3.2 changes (v0.5.0 "Create faster")
 - Create tab is the full tool catalogue: search field + category sections
   (Social / Content / Marketing / AI Studio / Manage) of 4-col tile grids,

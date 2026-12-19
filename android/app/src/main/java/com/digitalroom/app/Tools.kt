@@ -211,6 +211,8 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("approvals", "Approvals", Icons.Filled.CheckCircle, "Social", "approval review", Sub.Approvals),
     ToolDef("replies", "Replies", Icons.Filled.Reply, "Social", "comment reply assistant", Sub.Replies),
     ToolDef("dm", "DM Scripts", Icons.Filled.MarkChatRead, "Social", "dm message sales script", Sub.DmScripts),
+    ToolDef("bulk", "Bulk Schedule", Icons.Filled.PlaylistAdd, "Social", "bulk schedule csv import queue many posts", Sub.BulkSchedule),
+    ToolDef("trends", "Trends", Icons.Filled.Whatshot, "Social", "trend tracker viral sound format", Sub.Trends),
     // Content
     ToolDef("blog", "Blog Writer", Icons.Filled.Article, "Content", "blog article wordpress seo", Sub.BlogNew),
     ToolDef("repurpose", "Repurpose", Icons.Filled.Recycling, "Content", "repurpose carousel thread reel convert", Sub.Repurpose),
@@ -220,10 +222,16 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("drafts", "Drafts", Icons.Filled.Edit, "Content", "draft editor write", Sub.Editor(null)),
     ToolDef("templates", "Templates", Icons.Filled.Description, "Content", "template article", Sub.Templates),
     ToolDef("campaign", "Campaign", Icons.Filled.Campaign, "Content", "campaign idea", Sub.Campaign),
+    ToolDef("landing", "Landing Page", Icons.Filled.Web, "Content", "landing page copy hero sales page", Sub.LandingPage),
     // Marketing
     ToolDef("adcopy", "Ad Copy", Icons.Filled.AdsClick, "Marketing", "ads facebook google headline", Sub.AdCopy),
-    ToolDef("seo", "SEO", Icons.Filled.TrendingUp, "Marketing", "seo search console", Sub.Seo),
-    ToolDef("analytics", "Analytics", Icons.Filled.BarChart, "Marketing", "analytics stats report", Sub.Analytics),
+    ToolDef("seo", "SEO", Icons.Filled.TrendingUp, "Marketing", "seo meta faq schema internal links search console", Sub.Seo),
+    ToolDef("analytics", "Analytics", Icons.Filled.BarChart, "Marketing", "analytics stats", Sub.Analytics),
+    ToolDef("keywords", "Keywords", Icons.Filled.Key, "Marketing", "keyword planner clusters intent seo", Sub.Keywords),
+    ToolDef("utm", "UTM + QR", Icons.Filled.QrCode2, "Marketing", "utm link builder qr code campaign tracking", Sub.UtmLinks),
+    ToolDef("competitors", "Competitors", Icons.Filled.Groups, "Marketing", "competitor tracker gap analysis", Sub.Competitors),
+    ToolDef("reports", "Reports", Icons.Filled.Assessment, "Marketing", "client report pdf summary", Sub.Reports),
+    ToolDef("invoices", "Invoices", Icons.Filled.ReceiptLong, "Marketing", "invoice quotation bill client payment", Sub.Invoices),
     // AI Studio
     ToolDef("image", "AI Image", Icons.Filled.Image, "AI Studio", "image generate poster thumbnail", Sub.ImageStudio),
     ToolDef("fashion", "Fashion", Icons.Filled.Checkroom, "AI Studio", "fashion try on garment", Sub.Fashion),

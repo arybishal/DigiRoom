@@ -155,6 +155,14 @@ sealed interface Sub {
     data object WhatsAppWriter : Sub
     data object PromptLibrary : Sub
     data object VideoScript : Sub
+    data object BulkSchedule : Sub
+    data object Trends : Sub
+    data object Keywords : Sub
+    data object LandingPage : Sub
+    data object UtmLinks : Sub
+    data object Competitors : Sub
+    data object Reports : Sub
+    data object Invoices : Sub
 }
 
 @Composable
@@ -262,7 +270,7 @@ fun DigitalRoomApp() {
                     when (t) {
                         Tab.Home -> HomeScreen(d, ::update, { sub = it }, { tab = it })
                         Tab.Create -> CreateScreen(d, ::update, { sub = it }, { tab = it }, ::toast)
-                        Tab.Calendar -> CalendarScreen(d, ::update, { sub = it }, ::toast)
+                        Tab.Calendar -> CalendarProScreen(d, ::update, { sub = it }, ::toast)
                         Tab.Assets -> AssetsScreen(d, ::update, ::toast)
                         Tab.Workspace -> WorkspaceScreen(d, ::update, { sub = it }, ::toast, updateStatus) { checkUpdates(manual = true) }
                     }
@@ -279,7 +287,21 @@ fun DigitalRoomApp() {
                 Sub.Campaign -> CampaignScreen(d, ::update, { sub = null }, ::toast)
                 is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, ::update, { sub = null }, ::toast)
                 Sub.Approvals -> ApprovalsScreen(d, ::update, { sub = it }, ::toast)
-                Sub.Seo -> SeoScreen(d, { sub = null })
+                Sub.Seo -> SeoToolkitScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.BulkSchedule -> BulkScheduleScreen(d, ::update, { sub = null }, ::toast)
+                Sub.Trends -> TrendsScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.Keywords -> KeywordPlannerScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.LandingPage -> LandingPageScreen(d, ::update, { sub = it }, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.UtmLinks -> UtmLinksScreen(d, ::update, { sub = null }, ::toast)
+                Sub.Competitors -> CompetitorsScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.Reports -> ReportsScreen(d, ::update, { sub = null },
+                    { tab = Tab.Workspace; sub = null }, ::toast)
+                Sub.Invoices -> InvoicesScreen(d, ::update, { sub = null }, ::toast)
                 Sub.Analytics -> AnalyticsScreen(d, { sub = null })
                 Sub.Brands -> BrandsScreen(d, ::update, { sub = null }, ::toast)
                 Sub.Automation -> AutomationScreen(d, ::update, { sub = null })
@@ -1960,6 +1982,7 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
     var newHandle by remember { mutableStateOf("") }
     var deleteAccount by remember { mutableStateOf<SocialAccount?>(null) }
     var showHowTo by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
     val pickMedia = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri ->
@@ -2114,6 +2137,11 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                 }
                 PillButton("Add photos / video", Modifier.fillMaxWidth(), dark = false) {
                     pickMedia.launch(arrayOf("image/*", "video/*")) }
+                Spacer(Modifier.height(8.dp))
+                PillButton("Preview post", Modifier.fillMaxWidth(), dark = false) {
+                    showPreview = true }
+                Text("See how it looks on Instagram, Facebook and TikTok before posting.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
 
                 SectionLabel("When")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2162,6 +2190,8 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
             }
         }
     }
+    if (showPreview) PostPreviewDialog(caption, mediaUris,
+        selected.firstOrNull()?.handle ?: "", platforms) { showPreview = false }
     deleteAccount?.let { acc ->
         AlertDialog(onDismissRequest = { deleteAccount = null },
             title = { Text("Remove account?") },
@@ -2203,33 +2233,11 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
 
 // ---------- Calendar / Approvals ----------
 @Composable
-fun CalendarScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit) {
-    Screen("Calendar") {
-        PillButton("+ New scheduled post", Modifier.fillMaxWidth()) { go(Sub.Composer(null)) }
-        Spacer(Modifier.height(8.dp))
-        if (d.posts.isEmpty()) {
-            Spacer(Modifier.height(40.dp))
-            Text("Nothing scheduled yet.", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text("Posts you schedule appear here, grouped by day.", color = Muted, fontSize = 13.sp)
-        } else {
-            // Reference screen 2: light header, black rounded sheet, charcoal cards.
-            val grouped = d.posts.sortedBy { it.epochMillis }.groupBy { fmtDate(it.epochMillis) }
-            Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
-                .background(TrueBlack).padding(horizontal = 16.dp)) {
-                LazyColumn {
-                    grouped.forEach { (day, posts) ->
-                        item { SectionLabel(day, color = Color.White) }
-                        items(posts) { p -> PostRow(d, p, update, go, toast) }
-                    }
-                    item { Spacer(Modifier.height(20.dp)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun PostRow(d: AppData, p: Post, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit) {
+    var showPreview by remember { mutableStateOf(false) }
+    if (showPreview) PostPreviewDialog(p.caption, p.mediaUris,
+        d.socialAccounts.firstOrNull { it.id in p.accountIds }?.handle ?: "",
+        p.platforms) { showPreview = false }
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)
         .clip(RoundedCornerShape(26.dp)).background(Charcoal).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2256,6 +2264,7 @@ fun PostRow(d: AppData, p: Post, update: ((AppData) -> AppData) -> Unit, go: (Su
                     update { it.copy(posts = it.posts.map { x -> if (x.id == p.id) x.copy(status = "Scheduled") else x }) }
                     toast("Approved — now scheduled")
                 }
+            PillButton("Preview", Modifier.weight(1f), dark = false) { showPreview = true }
             PillButton("Edit", Modifier.weight(1f), dark = false) { go(Sub.Composer(p.id)) }
             PillButton("Delete", Modifier.weight(1f), dark = false) {
                 update { it.copy(posts = it.posts.filter { x -> x.id != p.id }) }; toast("Deleted")
@@ -2279,32 +2288,7 @@ fun ApprovalsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
     }
 }
 
-// ---------- SEO / Analytics (honest empty states) ----------
-@Composable
-fun SeoScreen(d: AppData, back: () -> Unit) {
-    var sample by remember { mutableStateOf(false) }
-    Screen("SEO Studio", onBack = back) {
-        CardBox(Modifier.fillMaxWidth()) {
-            Text("Connect Google Search Console", fontWeight = FontWeight.Bold)
-            Text("Real clicks, impressions, CTR and position for ${d.activeBrand.website} appear here after you connect Search Console through your backend. No invented numbers.",
-                color = Muted, fontSize = 12.sp)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
-            Text("Preview with sample data", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Switch(sample, { sample = it })
-        }
-        if (sample) {
-            SectionLabel("Sample data — not your real numbers")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CardBox(Modifier.weight(1f)) { Text("CLICKS · SAMPLE", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
-                    Text("1,284", fontSize = 24.sp, fontWeight = FontWeight.SemiBold) }
-                CardBox(Modifier.weight(1f)) { Text("AVG POSITION · SAMPLE", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
-                    Text("14.6", fontSize = 24.sp, fontWeight = FontWeight.SemiBold) }
-            }
-        }
-    }
-}
-
+// ---------- Analytics (honest empty state) ----------
 @Composable
 fun AnalyticsScreen(d: AppData, back: () -> Unit) {
     var sample by remember { mutableStateOf(false) }
@@ -3001,6 +2985,9 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                     "• ${imp.posts.size} scheduled posts\n" +
                     "• ${imp.socialAccounts.size} social accounts\n" +
                     "• ${imp.savedCaptions.size} saved captions\n" +
+                    "• ${imp.trends.size} trends, ${imp.keywordPlans.size} keyword plans\n" +
+                    "• ${imp.competitors.size} competitors, ${imp.utmLinks.size} UTM links\n" +
+                    "• ${imp.invoices.size} invoices/quotations\n" +
                     "• ${imp.apiKeys.count { it.value.isNotBlank() }} API keys",
                     fontSize = 14.sp, lineHeight = 20.sp, color = Ink)
             },

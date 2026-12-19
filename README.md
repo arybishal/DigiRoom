@@ -48,6 +48,16 @@ and approval before anything goes live.
   every generator writes in that voice.
 - **Tool catalogue** — Create tab with search + categories; long-press a
   tile to pin it to Home favourites (max 8).
+- **Plan & sell tools (v0.6)** — Calendar Pro (month/week/list views +
+  best-time guidance), Bulk Schedule (CSV import or one-caption-per-line
+  queue), Post Preview (Instagram/Facebook/TikTok mockups in Composer and
+  Calendar), Trend Tracker (save trends → AI content ideas), SEO Toolkit
+  (meta titles/descriptions, FAQ schema JSON-LD, internal-link ideas from
+  your real drafts), Keyword Planner (clusters + intent, no invented
+  search volume), Landing Page Copy (save as draft), UTM Link Builder +
+  QR code, Competitor Tracker (gap analysis from your own notes — no
+  scraping), Client Reports (real activity counts, share text/PDF) and
+  Invoice/Quotation Maker (tax/discount totals, PDF share).
 - **AI providers (BYOK)** — collapsible provider cards in Workspace: tap to
   open, paste your Gemini / OpenAI / Replicate key, **Save key** (models load
   automatically, latest 8 shown), pick a model and the card closes itself.

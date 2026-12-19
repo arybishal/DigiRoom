@@ -1,6 +1,6 @@
 # DigiRoom Feature Plan — 30 Features, No Duplicates (v0.5 → v0.7)
 
-Status: **v0.5.0 implemented 2026-12-19** (12 features: #1 #2 #6 #7 #9 #10 #13 #15 #16 #21 #27 #29 + scaffold/registry/search/favourites). v0.6.0/v0.7.0 still planned.
+Status: **v0.5.0 implemented 2026-12-19** (12 features: #1 #2 #6 #7 #9 #10 #13 #15 #16 #21 #27 #29 + scaffold/registry/search/favourites). **v0.6.0 "Plan & sell" implemented 2026-12-19** (11 features: #3 Calendar Pro, #4 Bulk Schedule + CSV, #5 Post Preview, #8 Trends, #11 SEO Toolkit, #12 Keywords, #14 Landing Page, #17 UTM + QR via ZXing core, #18 Competitors, #19 Reports, #20 Invoices; new `PlanSell.kt`, AppData fields trends/keywordPlans/competitors/utmLinks/invoices). v0.7.0 still planned.
 Baseline audited: v0.4.1 (`versionCode 5`), `MainActivity.kt` (~2,967 lines,
 all screens), `Store.kt` (AppData + JSON encode/decode + backup),
 `Ai.kt` (text/image generation, WordPress), `Update.kt`, README, docs-v2.

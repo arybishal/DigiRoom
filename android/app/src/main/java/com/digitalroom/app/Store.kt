@@ -67,6 +67,35 @@ data class PromptItem(
 )
 data class AssetItem(val id: String, val uri: String, val label: String)
 
+// ---- v0.6.0 "Plan & sell" models ----
+data class TrendNote(
+    val id: String, val title: String, val platform: String, val link: String,
+    val note: String, val brandId: String, val createdAt: Long, val used: Boolean = false
+)
+
+data class KeywordPlan(
+    val id: String, val seed: String, val body: String,
+    val brandId: String, val createdAt: Long
+)
+
+data class Competitor(
+    val id: String, val name: String, val website: String, val handles: String,
+    val notes: String, val brandId: String, val createdAt: Long
+)
+
+data class UtmLink(
+    val id: String, val label: String, val url: String, val createdAt: Long
+)
+
+data class InvoiceItem(val description: String, val qty: Double, val rate: Double)
+
+data class Invoice(
+    val id: String, val number: String, val type: String, // Invoice | Quotation
+    val client: String, val items: List<InvoiceItem>, val taxPercent: Double,
+    val discount: Double, val currency: String, val status: String, // Draft | Sent | Paid
+    val note: String, val createdAt: Long
+)
+
 data class AppData(
     // Fresh installs start with one generic brand — no sample brand names.
     // Existing saved brand data is never touched by this default.
@@ -101,6 +130,11 @@ data class AppData(
     val hashtagSets: List<HashtagSet> = emptyList(),
     val prompts: List<PromptItem> = emptyList(),
     val pinnedTools: List<String> = emptyList(),
+    val trends: List<TrendNote> = emptyList(),
+    val keywordPlans: List<KeywordPlan> = emptyList(),
+    val competitors: List<Competitor> = emptyList(),
+    val utmLinks: List<UtmLink> = emptyList(),
+    val invoices: List<Invoice> = emptyList(),
     val automation: Map<String, Boolean> = mapOf(
         "New product → article + captions + image" to true,
         "Approval gate before publishing" to true,
@@ -173,6 +207,28 @@ object Store {
             put("id", it.id); put("title", it.title); put("category", it.category); put("text", it.text)
             put("favorite", it.favorite); put("createdAt", it.createdAt) }) } })
         put("pinnedTools", JSONArray(d.pinnedTools))
+        put("trends", JSONArray().apply { d.trends.forEach { put(JSONObject().apply {
+            put("id", it.id); put("title", it.title); put("platform", it.platform)
+            put("link", it.link); put("note", it.note); put("brandId", it.brandId)
+            put("createdAt", it.createdAt); put("used", it.used) }) } })
+        put("keywordPlans", JSONArray().apply { d.keywordPlans.forEach { put(JSONObject().apply {
+            put("id", it.id); put("seed", it.seed); put("body", it.body)
+            put("brandId", it.brandId); put("createdAt", it.createdAt) }) } })
+        put("competitors", JSONArray().apply { d.competitors.forEach { put(JSONObject().apply {
+            put("id", it.id); put("name", it.name); put("website", it.website)
+            put("handles", it.handles); put("notes", it.notes); put("brandId", it.brandId)
+            put("createdAt", it.createdAt) }) } })
+        put("utmLinks", JSONArray().apply { d.utmLinks.forEach { put(JSONObject().apply {
+            put("id", it.id); put("label", it.label); put("url", it.url)
+            put("createdAt", it.createdAt) }) } })
+        put("invoices", JSONArray().apply { d.invoices.forEach { put(JSONObject().apply {
+            put("id", it.id); put("number", it.number); put("type", it.type)
+            put("client", it.client)
+            put("items", JSONArray().apply { it.items.forEach { item -> put(JSONObject().apply {
+                put("description", item.description); put("qty", item.qty); put("rate", item.rate) }) } })
+            put("taxPercent", it.taxPercent); put("discount", it.discount)
+            put("currency", it.currency); put("status", it.status); put("note", it.note)
+            put("createdAt", it.createdAt) }) } })
         put("automation", JSONObject(d.automation))
     }
 
@@ -274,6 +330,30 @@ object Store {
                 PromptItem(r.getString("id"), r.optString("title"), r.optString("category"),
                     r.optString("text"), r.optBoolean("favorite"), r.optLong("createdAt")) },
             pinnedTools = strListOf(o, "pinnedTools"),
+            trends = (0 until arr("trends").length()).map { val r = arr("trends").getJSONObject(it)
+                TrendNote(r.getString("id"), r.optString("title"), r.optString("platform"),
+                    r.optString("link"), r.optString("note"), r.optString("brandId"),
+                    r.optLong("createdAt"), r.optBoolean("used")) },
+            keywordPlans = (0 until arr("keywordPlans").length()).map { val r = arr("keywordPlans").getJSONObject(it)
+                KeywordPlan(r.getString("id"), r.optString("seed"), r.optString("body"),
+                    r.optString("brandId"), r.optLong("createdAt")) },
+            competitors = (0 until arr("competitors").length()).map { val r = arr("competitors").getJSONObject(it)
+                Competitor(r.getString("id"), r.optString("name"), r.optString("website"),
+                    r.optString("handles"), r.optString("notes"), r.optString("brandId"),
+                    r.optLong("createdAt")) },
+            utmLinks = (0 until arr("utmLinks").length()).map { val r = arr("utmLinks").getJSONObject(it)
+                UtmLink(r.getString("id"), r.optString("label"), r.optString("url"),
+                    r.optLong("createdAt")) },
+            invoices = (0 until arr("invoices").length()).map { val r = arr("invoices").getJSONObject(it)
+                val itemsArr = r.optJSONArray("items") ?: JSONArray()
+                Invoice(r.getString("id"), r.optString("number"), r.optString("type", "Invoice"),
+                    r.optString("client"),
+                    (0 until itemsArr.length()).map { i -> val item = itemsArr.getJSONObject(i)
+                        InvoiceItem(item.optString("description"), item.optDouble("qty", 1.0),
+                            item.optDouble("rate", 0.0)) },
+                    r.optDouble("taxPercent"), r.optDouble("discount"),
+                    r.optString("currency", "NPR"), r.optString("status", "Draft"),
+                    r.optString("note"), r.optLong("createdAt")) },
             automation = boolMap("automation")
         )
     }
