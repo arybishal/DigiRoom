@@ -13,7 +13,7 @@ class GraphicsTest {
         assertEquals(ArtKind.Create, artKindForCategory("Instagram"))
         assertEquals(ArtKind.Publish, artKindForCategory("WordPress"))
         assertEquals(ArtKind.Cv, artKindForCategory("Job"))
-        assertEquals(ArtKind.Assets, artKindForCategory("AI Studio"))
+        assertEquals(ArtKind.Assets, artKindForCategory("AI Tools"))
         // Unknown/future categories still get a sensible motif.
         assertEquals(ArtKind.Approvals, artKindForCategory("Something New"))
     }

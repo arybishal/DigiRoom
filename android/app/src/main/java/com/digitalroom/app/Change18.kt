@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -502,7 +503,7 @@ fun AbTestScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 if (d.abTests.isEmpty())
                     Text("No tests yet — add one above.", color = Muted, fontSize = 13.sp)
             }
-            items(d.abTests) { item ->
+            items(d.abTests, key = { it.id }, contentType = { "ab-test" }) { item ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
@@ -647,7 +648,7 @@ fun UtmCampaignsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     }
                 }
             }
-            items(matrix) { link ->
+            items(matrix, key = { it.url }, contentType = { "utm-matrix" }) { link ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(link.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
                     Text(link.url, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
@@ -814,7 +815,8 @@ fun CarouselScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () 
                 if (slides.isEmpty())
                     Text("Write some slide text above.", color = Muted, fontSize = 13.sp)
             }
-            items(slides.withIndex().toList()) { (i, slide) ->
+            itemsIndexed(slides, key = { i, _ -> i },
+                contentType = { _, _ -> "carousel-slide" }) { i, slide ->
                 Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)
                     .clip(RoundedCornerShape(24.dp)).background(Color(style.bg))
                     .border(1.dp, Hairline, RoundedCornerShape(24.dp))
@@ -975,7 +977,7 @@ fun RepostScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     Text("Nothing tracked yet — add your best-performing post.",
                         color = Muted, fontSize = 13.sp)
             }
-            items(sorted) { item ->
+            items(sorted, key = { it.id }, contentType = { "repost" }) { item ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {

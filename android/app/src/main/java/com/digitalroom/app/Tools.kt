@@ -8,7 +8,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -193,6 +195,7 @@ fun voiceSummaryPrompt(samples: List<String>): String = """
 """.trimIndent()
 
 // ---------- Tool registry (Home favourites + Create catalogue + search) ----------
+@Immutable
 data class ToolDef(
     val id: String, val title: String, val icon: ImageVector,
     val category: String, val keywords: String,
@@ -206,7 +209,7 @@ data class ToolDef(
 // are hidden. Tool ids never change, so favourites/pins survive regrouping.
 val TOOL_CATEGORIES = listOf(
     "Social Media", "Instagram", "Facebook", "WhatsApp", "YouTube", "TikTok",
-    "WordPress", "Content", "Marketing", "Business", "AI Studio", "Job",
+    "WordPress", "Content", "Marketing", "Business", "AI Tools", "Design", "Job",
     "Calculators", "Converters", "Developer Tools", "Text Tools", "SEO Tools",
     "PDF Tools", "Nepal", "Productivity", "Manage")
 
@@ -243,15 +246,20 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("competitors", "Competitors", Icons.Filled.Groups, "Marketing", "competitor tracker gap analysis", Sub.Competitors),
     ToolDef("reports", "Reports", Icons.Filled.Assessment, "Business", "client report pdf summary", Sub.Reports),
     ToolDef("invoices", "Invoices", Icons.Filled.ReceiptLong, "Business", "invoice quotation bill client payment", Sub.Invoices),
-    // AI Studio + YouTube
-    ToolDef("image", "AI Image", Icons.Filled.Image, "AI Studio", "image generate poster studio batch", Sub.ImageStudio()),
+    // AI Tools (renamed from AI Studio in v0.9.1; ids unchanged) + YouTube
+    ToolDef("image", "AI Image", Icons.Filled.Image, "AI Tools", "image generate poster studio batch", Sub.ImageStudio()),
     ToolDef("thumbnail", "Thumbnail", Icons.Filled.SmartDisplay, "YouTube", "youtube thumbnail title 16:9 video", Sub.ImageStudio("Thumbnail")),
-    ToolDef("product", "Product Photo", Icons.Filled.PhotoCamera, "AI Studio", "product photo enhancer poster background", Sub.ImageStudio("Product")),
-    ToolDef("arena", "Model Arena", Icons.Filled.Compare, "AI Studio", "model arena compare gemini openai groq", Sub.Arena),
+    ToolDef("product", "Product Photo", Icons.Filled.PhotoCamera, "AI Tools", "product photo enhancer poster background", Sub.ImageStudio("Product")),
+    ToolDef("arena", "Model Arena", Icons.Filled.Compare, "AI Tools", "model arena compare gemini openai groq", Sub.Arena),
     ToolDef("voice", "Voice", Icons.Filled.Mic, "Content", "voice note speech transcript caption blog", Sub.Voice),
-    ToolDef("fashion", "Fashion", Icons.Filled.Checkroom, "AI Studio", "fashion try on garment", Sub.Fashion),
-    ToolDef("prompts", "Prompts", Icons.Filled.Psychology, "AI Studio", "prompt library ai", Sub.PromptLibrary),
-    ToolDef("bgremover", "BG Remover", Icons.Filled.ContentCut, "AI Studio", "background remover transparent cutout photo erase bg", Sub.BgRemover),
+    ToolDef("fashion", "Fashion", Icons.Filled.Checkroom, "AI Tools", "fashion try on garment", Sub.Fashion),
+    ToolDef("prompts", "Prompts", Icons.Filled.Psychology, "AI Tools", "prompt library ai", Sub.PromptLibrary),
+    ToolDef("bgremover", "BG Remover", Icons.Filled.ContentCut, "AI Tools", "background remover transparent cutout photo erase bg", Sub.BgRemover),
+    // v0.9.1 AI Tools (AiTools.kt): prompt/script/persona makers
+    *AiToolsRegistry.toTypedArray(),
+    // v0.9.1 Design makers + extra tools (DesignMakers.kt / ExtraTools091.kt)
+    *DesignToolsRegistry.toTypedArray(),
+    *Extra091Registry.toTypedArray(),
     // PDF Tools (on-device, PdfBox-Android)
     ToolDef("pdf-editor", "PDF Editor", Icons.Filled.PictureAsPdf, "PDF Tools", "pdf editor edit pages tools", Sub.PdfTool("editor")),
     ToolDef("pdf-merge", "Merge PDF", Icons.Filled.CallMerge, "PDF Tools", "pdf merge combine join", Sub.PdfTool("merge")),
@@ -302,7 +310,10 @@ val ToolRegistry: List<ToolDef> = listOf(
 
 val DEFAULT_PINNED = listOf("caption", "hooks", "hashtag", "blog", "repurpose", "composer", "adcopy", "prompts")
 
-fun toolById(id: String): ToolDef? = ToolRegistry.firstOrNull { it.id == id }
+private val toolRegistryById: Map<String, ToolDef> by lazy {
+    ToolRegistry.associateBy { it.id }
+}
+fun toolById(id: String): ToolDef? = toolRegistryById[id]
 
 // ---------- Favourite tools (ONE source of truth: AppData.pinnedTools) ----------
 // The heart at the top of every tool screen, long-press pinning in the
@@ -336,7 +347,7 @@ fun favouriteTools(pinned: List<String>): List<ToolDef> =
 fun rememberAiRunner(d: AppData, toast: (String) -> Unit):
         (String, (String) -> Unit, () -> Unit) -> Unit {
     val scope = rememberCoroutineScope()
-    return { prompt, onOk, onDone ->
+    return remember(d, toast) { { prompt, onOk, onDone ->
         val provider = d.defaultTextProvider
         scope.launch {
             when (val r = Ai.generateText(provider, d.apiKeys[provider] ?: "",
@@ -346,7 +357,7 @@ fun rememberAiRunner(d: AppData, toast: (String) -> Unit):
             }
             onDone()
         }
-    }
+    } }
 }
 
 @Composable
@@ -390,73 +401,120 @@ fun ChipRow(options: List<String>, selected: String, onSelect: (String) -> Unit)
     }
 }
 
-/** Result cards with Copy (auto-saves snippet) / Save / optional Use. */
+/** One result card with Copy (auto-saves snippet) / Save / optional Use. */
+@Composable
+fun ResultCard(
+    text: String, kind: String, titlePrefix: String,
+    update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit,
+    onUse: ((String) -> Unit)? = null, useLabel: String = "Use in Composer"
+) {
+    val clipboard = LocalClipboardManager.current
+    fun save() {
+        update { data -> data.copy(savedSnippets = addSnippet(data.savedSnippets,
+            Snippet(newId(), kind, titlePrefix, text.trim(), data.activeBrandId,
+                System.currentTimeMillis()))) }
+    }
+    CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Text(text, fontSize = 14.sp, lineHeight = 20.sp, color = Ink)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Copy", Modifier.weight(1f)) {
+                clipboard.setText(AnnotatedString(text)); save(); toast("Copied & saved")
+            }
+            PillButton("Save", Modifier.weight(1f), dark = false) {
+                save(); toast("Saved")
+            }
+            if (onUse != null) PillButton(useLabel, Modifier.weight(1f), dark = false) { onUse(text) }
+        }
+    }
+}
+
+/** Result cards inside a Column (non-lazy callers). */
 @Composable
 fun ResultCards(
     results: List<String>, kind: String, titlePrefix: String,
     d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit,
     onUse: ((String) -> Unit)? = null, useLabel: String = "Use in Composer"
 ) {
-    val clipboard = LocalClipboardManager.current
-    fun save(text: String) {
-        update { data -> data.copy(savedSnippets = addSnippet(data.savedSnippets,
-            Snippet(newId(), kind, titlePrefix, text.trim(), data.activeBrandId,
-                System.currentTimeMillis()))) }
-    }
     results.forEach { text ->
-        CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Text(text, fontSize = 14.sp, lineHeight = 20.sp, color = Ink)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Copy", Modifier.weight(1f)) {
-                    clipboard.setText(AnnotatedString(text)); save(text); toast("Copied & saved")
-                }
-                PillButton("Save", Modifier.weight(1f), dark = false) {
-                    save(text); toast("Saved")
-                }
-                if (onUse != null) PillButton(useLabel, Modifier.weight(1f), dark = false) { onUse(text) }
+        ResultCard(text, kind, titlePrefix, update, toast, onUse, useLabel)
+    }
+}
+
+/** Result cards as keyed lazy items (virtualised, scroll-anchored). */
+fun LazyListScope.resultCardItems(
+    results: List<String>, kind: String, titlePrefix: String,
+    update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit,
+    onUse: ((String) -> Unit)? = null, useLabel: String = "Use in Composer"
+) {
+    itemsIndexed(results, key = { i, _ -> "result-$kind-$i" },
+        contentType = { _, _ -> "result-card" }) { _, text ->
+        ResultCard(text, kind, titlePrefix, update, toast, onUse, useLabel)
+    }
+}
+
+/** One saved snippet card. */
+@Composable
+fun SavedSnippetCard(
+    s: Snippet, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit,
+    onUse: ((String) -> Unit)? = null, useLabel: String = "Use in Composer"
+) {
+    val clipboard = LocalClipboardManager.current
+    CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(s.text, fontSize = 14.sp, lineHeight = 20.sp, color = Ink, modifier = Modifier.weight(1f))
+            IconButton(onClick = {
+                update { it.copy(savedSnippets = it.savedSnippets.map { x ->
+                    if (x.id == s.id) x.copy(favorite = !x.favorite) else x }) }
+            }) {
+                Icon(if (s.favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    "Favorite", tint = if (s.favorite) Green else Muted)
             }
+        }
+        Text(fmtDateTime(s.createdAt), color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Copy", Modifier.weight(1f), dark = false) {
+                clipboard.setText(AnnotatedString(s.text)); toast("Copied") }
+            if (onUse != null) PillButton(useLabel, Modifier.weight(1f)) { onUse(s.text) }
+            IconButton(onClick = {
+                update { it.copy(savedSnippets = it.savedSnippets.filter { x -> x.id != s.id }) }
+                toast("Deleted")
+            }) { Icon(Icons.Filled.Delete, "Delete", tint = Muted) }
         }
     }
 }
 
-/** Saved snippets of one kind, newest first. */
+/** Saved snippets of one kind, newest first (Column callers). */
 @Composable
 fun SavedSnippets(
     kind: String, d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit,
     onUse: ((String) -> Unit)? = null, useLabel: String = "Use in Composer"
 ) {
-    val clipboard = LocalClipboardManager.current
-    val mine = d.savedSnippets.filter { it.kind == kind }
+    val mine = remember(d.savedSnippets, kind) { d.savedSnippets.filter { it.kind == kind } }
     SectionLabel("Saved")
     if (mine.isEmpty()) {
         Text("Nothing saved yet — copying a result saves it here automatically.",
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
-    mine.forEach { s ->
-        CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(s.text, fontSize = 14.sp, lineHeight = 20.sp, color = Ink, modifier = Modifier.weight(1f))
-                IconButton(onClick = {
-                    update { it.copy(savedSnippets = it.savedSnippets.map { x ->
-                        if (x.id == s.id) x.copy(favorite = !x.favorite) else x }) }
-                }) {
-                    Icon(if (s.favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        "Favorite", tint = if (s.favorite) Green else Muted)
-                }
-            }
-            Text(fmtDateTime(s.createdAt), color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Copy", Modifier.weight(1f), dark = false) {
-                    clipboard.setText(AnnotatedString(s.text)); toast("Copied") }
-                if (onUse != null) PillButton(useLabel, Modifier.weight(1f)) { onUse(s.text) }
-                IconButton(onClick = {
-                    update { it.copy(savedSnippets = it.savedSnippets.filter { x -> x.id != s.id }) }
-                    toast("Deleted")
-                }) { Icon(Icons.Filled.Delete, "Delete", tint = Muted) }
-            }
+    mine.forEach { s -> SavedSnippetCard(s, update, toast, onUse, useLabel) }
+}
+
+/** Saved snippets as keyed lazy items, incl. the "Saved" header. */
+fun LazyListScope.savedSnippetItems(
+    kind: String, d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit,
+    onUse: ((String) -> Unit)? = null, useLabel: String = "Use in Composer"
+) {
+    val mine = d.savedSnippets.filter { it.kind == kind }
+    item(key = "saved-header-$kind", contentType = "section") {
+        SectionLabel("Saved")
+        if (mine.isEmpty()) {
+            Text("Nothing saved yet — copying a result saves it here automatically.",
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
+    }
+    items(mine, key = { it.id }, contentType = { "saved-snippet" }) { s ->
+        SavedSnippetCard(s, update, toast, onUse, useLabel)
     }
 }
 
@@ -470,12 +528,15 @@ fun ListToolScreen(
     onUse: ((String) -> Unit)? = null, useLabel: String = "Use in Composer",
     inputs: @Composable ColumnScope.() -> Unit
 ) {
-    var results by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Restored (not plain remember): leaving for Composer and coming back
+    // must find the same results, else the list shrinks and the restored
+    // scroll offset clamps/jumps.
+    var results by rememberRestoredValue("tool-list-results-$title", emptyList<String>())
     var busy by remember { mutableStateOf(false) }
     val run = rememberAiRunner(d, toast)
     Screen(title, onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("tool-list-$title")) {
-            item {
+            item(key = "tool-list-header-$title", contentType = "header") {
                 Text(intro, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
                 inputs()
@@ -491,9 +552,9 @@ fun ListToolScreen(
                 }
                 if (results.isNotEmpty()) SectionLabel("Results — copying saves automatically")
             }
-            item {
-                ResultCards(results, kind, title, d, update, toast, onUse, useLabel)
-                SavedSnippets(kind, d, update, toast, onUse, useLabel)
+            resultCardItems(results, kind, title, update, toast, onUse, useLabel)
+            savedSnippetItems(kind, d, update, toast, onUse, useLabel)
+            item(key = "tool-list-bottom-$title", contentType = "spacer") {
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -504,9 +565,9 @@ fun ListToolScreen(
 @Composable
 fun HooksScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit,
                 back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var topic by remember { mutableStateOf("") }
-    var platform by remember { mutableStateOf("Instagram") }
-    var style by remember { mutableStateOf("Curiosity") }
+    var topic by rememberRestoredValue("hooks-topic", "")
+    var platform by rememberRestoredValue("hooks-platform", "Instagram")
+    var style by rememberRestoredValue("hooks-style", "Curiosity")
     ListToolScreen("Hook Generator", "10 scroll-stopping first lines for your post or video.",
         "hook", "Generate 10 hooks", d, update, back, goWorkspace, toast,
         validate = { if (topic.isBlank()) "Write the topic first" else null },
@@ -523,9 +584,9 @@ fun HooksScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) ->
 @Composable
 fun RepliesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                   back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var comment by remember { mutableStateOf("") }
-    var context by remember { mutableStateOf("") }
-    var tone by remember { mutableStateOf("Friendly") }
+    var comment by rememberRestoredValue("replies-comment", "")
+    var context by rememberRestoredValue("replies-context", "")
+    var tone by rememberRestoredValue("replies-tone", "Friendly")
     ListToolScreen("Comment Replies", "Paste a comment — get 3 human-sounding replies in your brand voice.",
         "reply", "Generate replies", d, update, back, goWorkspace, toast,
         validate = { if (comment.isBlank()) "Paste the comment first" else null },
@@ -541,8 +602,8 @@ fun RepliesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
 @Composable
 fun DmScriptsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var details by remember { mutableStateOf("") }
-    var goal by remember { mutableStateOf("Sell a product") }
+    var details by rememberRestoredValue("dm-details", "")
+    var goal by rememberRestoredValue("dm-goal", "Sell a product")
     ListToolScreen("DM Scripts", "Ready-to-send direct message scripts for sales, support and follow-ups.",
         "dm", "Generate scripts", d, update, back, goWorkspace, toast,
         validate = { if (details.isBlank()) "Add product / situation details first" else null },
@@ -557,10 +618,10 @@ fun DmScriptsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
 @Composable
 fun AdCopyScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                  back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var product by remember { mutableStateOf("") }
-    var audience by remember { mutableStateOf("") }
-    var offer by remember { mutableStateOf("") }
-    var platform by remember { mutableStateOf("Facebook Ads") }
+    var product by rememberRestoredValue("adcopy-product", "")
+    var audience by rememberRestoredValue("adcopy-audience", "")
+    var offer by rememberRestoredValue("adcopy-offer", "")
+    var platform by rememberRestoredValue("adcopy-platform", "Facebook Ads")
     ListToolScreen("Ad Copy Generator", "4 A/B-testable ad sets with platform character limits in mind.",
         "ad", "Generate ad sets", d, update, back, goWorkspace, toast,
         validate = { if (product.isBlank()) "Write the product / service first" else null },
@@ -578,8 +639,8 @@ fun AdCopyScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
 @Composable
 fun WhatsAppWriterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                          back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var details by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf("Offer") }
+    var details by rememberRestoredValue("whatsapp-details", "")
+    var type by rememberRestoredValue("whatsapp-type", "Offer")
     val context = LocalContext.current
     ListToolScreen("WhatsApp Broadcast", "Broadcast-ready messages with WhatsApp formatting. Copy or share straight to WhatsApp.",
         "whatsapp", "Generate messages", d, update, back, goWorkspace, toast,
@@ -613,12 +674,13 @@ fun SectionToolScreen(
     onUse: ((String) -> Unit)? = null,
     inputs: @Composable ColumnScope.() -> Unit
 ) {
-    var sections by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var sections by rememberRestoredValue(
+        "tool-section-results-$title", emptyList<Pair<String, String>>())
     var busy by remember { mutableStateOf(false) }
     val run = rememberAiRunner(d, toast)
     Screen(title, onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("tool-section-$title")) {
-            item {
+            item(key = "tool-section-header-$title", contentType = "header") {
                 Text(intro, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
                 inputs()
@@ -633,12 +695,13 @@ fun SectionToolScreen(
                     }) { busy = false }
                 }
             }
-            items(sections) { (name, body) ->
+            itemsIndexed(sections, key = { i, (name, _) -> "section-$i-$name" },
+                contentType = { _, _ -> "result-section" }) { _, (name, body) ->
                 SectionLabel(name.lowercase().replaceFirstChar { it.uppercase() })
-                ResultCards(listOf(body), kind, "$title · $name", d, update, toast, onUse)
+                ResultCard(body, kind, "$title · $name", update, toast, onUse)
             }
-            item {
-                SavedSnippets(kind, d, update, toast, onUse)
+            savedSnippetItems(kind, d, update, toast, onUse)
+            item(key = "tool-section-bottom-$title", contentType = "spacer") {
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -648,7 +711,7 @@ fun SectionToolScreen(
 @Composable
 fun RepurposeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit,
                     back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var source by remember { mutableStateOf("") }
+    var source by rememberRestoredValue("repurpose-source", "")
     SectionToolScreen("Repurpose Engine",
         "One blog post or idea → Instagram carousel, Reel script, TikTok hooks, X thread and LinkedIn post.",
         "repurpose", "Repurpose it", d, update, back, goWorkspace, toast,
@@ -671,9 +734,9 @@ fun RepurposeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
 @Composable
 fun EmailWriterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                       back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var topic by remember { mutableStateOf("") }
-    var goal by remember { mutableStateOf("Sell") }
-    var tone by remember { mutableStateOf("Friendly") }
+    var topic by rememberRestoredValue("email-topic", "")
+    var goal by rememberRestoredValue("email-goal", "Sell")
+    var tone by rememberRestoredValue("email-tone", "Friendly")
     SectionToolScreen("Email Campaign", "10 subject lines + a complete email body.",
         "email", "Write email", d, update, back, goWorkspace, toast,
         validate = { if (topic.isBlank()) "Write the topic / product first" else null },
@@ -689,9 +752,9 @@ fun EmailWriterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
 @Composable
 fun VideoScriptScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit,
                       back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
-    var topic by remember { mutableStateOf("") }
-    var platform by remember { mutableStateOf("TikTok") }
-    var length by remember { mutableStateOf("30 seconds") }
+    var topic by rememberRestoredValue("video-topic", "")
+    var platform by rememberRestoredValue("video-platform", "TikTok")
+    var length by rememberRestoredValue("video-length", "30 seconds")
     SectionToolScreen("Video Script", "Hook, scene-by-scene script and CTA for short video.",
         "script", "Write script", d, update, back, goWorkspace, toast,
         validate = { if (topic.isBlank()) "Write the video topic first" else null },
@@ -729,8 +792,8 @@ val STARTER_PROMPTS = listOf(
 fun PromptLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
-    var query by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("All") }
+    var query by rememberRestoredValue("prompt-library-query", "")
+    var category by rememberRestoredValue("prompt-library-category", "All")
     var showAdd by remember { mutableStateOf(false) }
     var editId by remember { mutableStateOf<String?>(null) }
     var pTitle by remember { mutableStateOf("") }
@@ -741,16 +804,21 @@ fun PromptLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var runResult by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val run = rememberAiRunner(d, toast)
-    val categories = listOf("All", "Favorites") +
-        (STARTER_PROMPTS + d.prompts).map { it.category }.distinct()
-    val all = (d.prompts + STARTER_PROMPTS).filter { p ->
-        (category == "All" || (category == "Favorites" && p.favorite) || p.category == category) &&
-            (query.isBlank() || p.title.contains(query, true) || p.text.contains(query, true))
-    }.sortedWith(compareByDescending<PromptItem> { it.favorite }.thenByDescending { it.createdAt })
+    val categories = remember(d.prompts) {
+        listOf("All", "Favorites") +
+            (STARTER_PROMPTS + d.prompts).map { it.category }.distinct()
+    }
+    val myPromptIds = remember(d.prompts) { d.prompts.mapTo(HashSet()) { it.id } }
+    val all = remember(d.prompts, category, query) {
+        (d.prompts + STARTER_PROMPTS).filter { p ->
+            (category == "All" || (category == "Favorites" && p.favorite) || p.category == category) &&
+                (query.isBlank() || p.title.contains(query, true) || p.text.contains(query, true))
+        }.sortedWith(compareByDescending<PromptItem> { it.favorite }.thenByDescending { it.createdAt })
+    }
 
     Screen("Prompt Library", onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("prompt-library")) {
-            item {
+            item(key = "prompt-library-header", contentType = "header") {
                 Text("Your best AI prompts in one place. Copy, or tap Run to use one with your model right here.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
@@ -763,8 +831,8 @@ fun PromptLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
                 Spacer(Modifier.height(6.dp))
             }
-            items(all) { p ->
-                val mine = d.prompts.any { it.id == p.id }
+            items(all, key = { it.id }, contentType = { "prompt" }) { p ->
+                val mine = p.id in myPromptIds
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
@@ -801,7 +869,9 @@ fun PromptLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     }
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            item(key = "prompt-library-bottom", contentType = "spacer") {
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
     if (showAdd) {

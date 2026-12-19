@@ -600,7 +600,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         Text("No posts this day. Tap + New post or Bulk add.",
                             color = MutedOnBlack, fontSize = 13.sp)
                         Spacer(Modifier.height(8.dp))
-                    } else items(dayPosts) { p -> PostRow(d, p, update, go, toast) }
+                    } else items(dayPosts, key = { it.id }, contentType = { "post" }) { p -> PostRow(d, p, update, go, toast) }
                 } else if (view == "Week") {
                     val start = weekStart(cursor)
                     (0..6).forEach { i ->
@@ -620,7 +620,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             if (dayPosts.isEmpty())
                                 Text("—", color = MutedOnBlack, fontSize = 13.sp)
                         }
-                        items(dayPosts) { p -> PostRow(d, p, update, go, toast) }
+                        items(dayPosts, key = { it.id }, contentType = { "post" }) { p -> PostRow(d, p, update, go, toast) }
                     }
                 } else {
                     if (d.posts.isEmpty()) item {
@@ -630,7 +630,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     val grouped = d.posts.sortedBy { it.epochMillis }.groupBy { fmtDate(it.epochMillis) }
                     grouped.forEach { (day, posts) ->
                         item { SectionLabel(day, color = Ink) }
-                        items(posts) { p -> PostRow(d, p, update, go, toast) }
+                        items(posts, key = { it.id }, contentType = { "post" }) { p -> PostRow(d, p, update, go, toast) }
                     }
                 }
                 item {
@@ -1032,7 +1032,7 @@ fun TrendsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         color = Muted, fontSize = 13.sp)
                 }
             }
-            items(visible) { t ->
+            items(visible, key = { it.id }, contentType = { "trend" }) { t ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
@@ -1338,7 +1338,7 @@ fun KeywordPlannerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 if (d.keywordPlans.isEmpty())
                     Text("No saved plans yet.", color = Muted, fontSize = 13.sp)
             }
-            items(d.keywordPlans) { plan ->
+            items(d.keywordPlans, key = { it.id }, contentType = { "keyword-plan" }) { plan ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(plan.seed, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
                     Text(fmtDateTime(plan.createdAt), color = Muted, fontSize = 12.sp)
@@ -1453,7 +1453,7 @@ fun UtmLinksScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 if (d.utmLinks.isEmpty())
                     Text("No saved links yet.", color = Muted, fontSize = 13.sp)
             }
-            items(d.utmLinks) { link ->
+            items(d.utmLinks, key = { it.id }, contentType = { "utm-link" }) { link ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(link.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
                     Text(link.url, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2)
@@ -1513,7 +1513,7 @@ fun CompetitorsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
-            items(d.competitors) { c ->
+            items(d.competitors, key = { it.id }, contentType = { "competitor" }) { c ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(c.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Ink)
                     val meta = listOf(c.website, c.handles).filter { it.isNotBlank() }
@@ -1658,7 +1658,8 @@ fun ReportsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
 // ---------- Invoice / Quotation Maker (Pro: templates + libraries) ----------
 @Composable
 fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
-                   back: () -> Unit, toast: (String) -> Unit) {
+                   back: () -> Unit, toast: (String) -> Unit,
+                   goWorkspace: (() -> Unit)? = null) {
     val context = LocalContext.current
     var editing by remember { mutableStateOf<Invoice?>(null) }
     var showEditor by remember { mutableStateOf(false) }
@@ -1707,7 +1708,26 @@ fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         clientPickForNew = true; showClients = true }
                 }
                 SectionLabel("Template")
-                InvoiceTemplateGallery(d.defaultInvoiceTemplate) { tpl ->
+                InvoiceTemplateGallery(d.defaultInvoiceTemplate, d = d, toast = toast,
+                    goWorkspace = goWorkspace,
+                    onAiDraft = { draft, tpl ->
+                        val now = System.currentTimeMillis()
+                        openEditor(blank(if (tpl.id == "quotation") "Quotation"
+                            else "Invoice").copy(
+                            templateId = tpl.id, client = draft.client,
+                            items = draft.items, taxPercent = draft.taxPercent,
+                            discount = draft.discount, shipping = draft.shipping,
+                            currency = draft.currency, note = draft.note,
+                            dueAt = if (draft.dueDays > 0)
+                                now + draft.dueDays * 86_400_000L else 0))
+                        toast("AI draft ready in ${tpl.name} — review and save")
+                    },
+                    onUseDemo = { demo, tpl ->
+                        openEditor(demo.copy(id = newId(),
+                            number = nextNumber(demo.type), templateId = tpl.id,
+                            createdAt = System.currentTimeMillis()))
+                        toast("Demo invoice loaded — edit and save")
+                    }) { tpl ->
                     update { it.copy(defaultInvoiceTemplate = tpl.id) }
                     toast("${tpl.name} template — used for new invoices")
                 }
@@ -1741,7 +1761,8 @@ fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     SectionLabel("Your invoices")
                 }
             }
-            items(d.invoices.sortedByDescending { it.createdAt }) { inv ->
+            items(d.invoices.sortedByDescending { it.createdAt },
+                key = { it.id }, contentType = { "invoice" }) { inv ->
                 val totals = invoiceTotals(inv.items, inv.taxPercent, inv.discount, inv.shipping)
                 val status = effectiveInvoiceStatus(inv)
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -1852,7 +1873,7 @@ fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     if (showEditor) {
         editing?.let { start ->
             InvoiceEditorDialog(start, d, update,
-                onClose = { showEditor = false },
+                onClose = { showEditor = false }, goWorkspace = goWorkspace,
                 onSave = { inv ->
                     saveInvoice(inv); showEditor = false
                     toast("${inv.type} ${inv.number} saved")
@@ -1865,7 +1886,8 @@ fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
 private fun InvoiceEditorDialog(start: Invoice, d: AppData,
                                 update: ((AppData) -> AppData) -> Unit,
                                 onClose: () -> Unit, onSave: (Invoice) -> Unit,
-                                toast: (String) -> Unit) {
+                                toast: (String) -> Unit,
+                                goWorkspace: (() -> Unit)? = null) {
     var type by remember { mutableStateOf(start.type) }
     var number by remember { mutableStateOf(start.number) }
     var client by remember { mutableStateOf(start.client) }
@@ -1904,7 +1926,30 @@ private fun InvoiceEditorDialog(start: Invoice, d: AppData,
                     listOf("Invoice", "Quotation").forEach { t -> Chip(t, type == t) { type = t } }
                 }
                 SectionLabel("Template")
-                InvoiceTemplateGallery(templateId) { templateId = it.id }
+                InvoiceTemplateGallery(templateId, d = d, toast = toast,
+                    goWorkspace = goWorkspace,
+                    onAiDraft = { draft, tpl ->
+                        templateId = tpl.id; client = draft.client; clientId = ""
+                        rows = draft.items.map { Triple(it.description,
+                            trimNum(it.qty), trimNum(it.rate)) }
+                            .ifEmpty { listOf(Triple("", "1", "0")) }
+                        taxText = trimNum(draft.taxPercent)
+                        discountText = trimNum(draft.discount)
+                        shippingText = trimNum(draft.shipping)
+                        currency = draft.currency; note = draft.note
+                        if (draft.dueDays > 0) dueDays = draft.dueDays
+                        toast("AI filled this ${type.lowercase()} — review and save")
+                    },
+                    onUseDemo = { demo, tpl ->
+                        templateId = tpl.id; client = demo.client; clientId = ""
+                        rows = demo.items.map { Triple(it.description,
+                            trimNum(it.qty), trimNum(it.rate)) }
+                        taxText = trimNum(demo.taxPercent)
+                        discountText = trimNum(demo.discount)
+                        shippingText = trimNum(demo.shipping)
+                        currency = demo.currency; note = demo.note
+                        toast("Demo data loaded — edit and save")
+                    }) { templateId = it.id }
                 SectionLabel("Client")
                 if (d.invoiceClients.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),

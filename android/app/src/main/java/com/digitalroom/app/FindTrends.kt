@@ -292,7 +292,14 @@ fun FindTrendsSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         }
                         PillButton("Open", Modifier.weight(1f), dark = false) {
                             val url = t.newsUrl.ifBlank { t.exploreUrl(country.geo) }
-                            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            // Feed content is remote input: only ever hand
+                            // http(s) URLs to other apps (no intent:/file:).
+                            try {
+                                val uri = Uri.parse(url)
+                                if (uri.scheme == "https" || uri.scheme == "http")
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                else toast("Could not open link")
+                            }
                             catch (_: Exception) { toast("Could not open link") }
                         }
                     }

@@ -1004,7 +1004,8 @@ fun CalcToolScreen(toolId: String, onBack: () -> Unit, toast: (String) -> Unit) 
                 Text(def.description, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
                 Spacer(Modifier.height(16.dp))
             }
-            items(def.fields.size) { idx ->
+            items(def.fields.size, key = { def.fields[it].key },
+                contentType = { def.fields[it].kind }) { idx ->
                 val f = def.fields[idx]
                 when (f.kind) {
                     CalcFieldKind.Choice -> {

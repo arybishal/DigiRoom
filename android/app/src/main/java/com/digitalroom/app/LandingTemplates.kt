@@ -290,6 +290,62 @@ fun landingSectionPrompt(t: LandingTemplate, s: LandingSection, product: String,
     values as [Price]-style placeholders. Same language as the user's input.
 """.trimIndent()
 
+/**
+ * Demo-filled copy of a landing template: every [placeholder] replaced
+ * with realistic sample data (fullscreen preview / demo autofill).
+ */
+fun landingDemoTemplate(t: LandingTemplate): LandingTemplate {
+    fun fill(text: String): String = fillDemoBrackets(
+        text.replace("[Price]", "Rs. 1,499").replace("[Old Price]", "Rs. 2,199")
+            .replace("[Amount]", "Rs. 2,000").replace("[Discount]", "40"))
+    return t.copy(sections = t.sections.map { s ->
+        s.copy(headline = fill(s.headline), body = fill(s.body), cta = fill(s.cta)) })
+}
+
+/** Page-style rendering of a landing template for the fullscreen preview. */
+@Composable
+fun LandingPreviewContent(t: LandingTemplate) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(16.dp))) {
+        t.sections.forEach { s ->
+            val isHero = s.key == "hero"
+            val isFinal = s.key == "final"
+            Column(Modifier.fillMaxWidth()
+                .background(if (isHero) Color(0xFF111111) else if (isFinal) Color(0xFFF7F7F8) else Color.White)
+                .padding(20.dp),
+                horizontalAlignment = if (isHero || isFinal)
+                    Alignment.CenterHorizontally else Alignment.Start) {
+                if (!isHero && !isFinal) {
+                    Text(s.title.uppercase(), color = Color(0xFF6B7280), fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (s.headline.isNotBlank()) {
+                    Text(s.headline.replace("**", ""),
+                        color = if (isHero) Color.White else Color(0xFF111111),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (isHero) 24.sp else 19.sp,
+                        lineHeight = if (isHero) 30.sp else 25.sp)
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (s.body.isNotBlank()) Text(s.body.replace("**", ""),
+                    color = if (isHero) Color(0xFFD1D5DB) else Color(0xFF111111),
+                    fontSize = 14.sp, lineHeight = 21.sp)
+                if (s.cta.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Box(Modifier.clip(RoundedCornerShape(50))
+                        .background(if (isHero) LimeAccent else Color(0xFF111111))
+                        .padding(horizontal = 20.dp, vertical = 10.dp)) {
+                        Text(s.cta, color = if (isHero) Color(0xFF111111) else Color.White,
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
+        }
+    }
+}
+
 // ---------- UI: gallery + editor (inside the Landing Page tool) ----------
 
 @Composable
@@ -304,15 +360,17 @@ fun LandingTemplatesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         when {
             editing != null -> LandingEditor(editing!!, d, update, go, goWorkspace, toast) { editing = null }
             mode == "AI Writer" -> LandingAiWriter(d, update, go, goWorkspace, toast)
-            else -> LandingGallery(d, update, toast) { editing = it }
+            else -> LandingGallery(d, update, toast, goWorkspace) { editing = it }
         }
     }
 }
 
 @Composable
 private fun LandingGallery(d: AppData, update: ((AppData) -> AppData) -> Unit,
-                           toast: (String) -> Unit, onUse: (LandingTemplate) -> Unit) {
+                           toast: (String) -> Unit, goWorkspace: () -> Unit,
+                           onUse: (LandingTemplate) -> Unit) {
     var category by rememberRestoredValue("landing-category", "All")
+    var preview by remember { mutableStateOf<LandingTemplate?>(null) }
     val builtins = remember { builtinLandingTemplates() }
     val shown = when (category) {
         "All" -> builtins + d.landingTemplates
@@ -323,7 +381,7 @@ private fun LandingGallery(d: AppData, update: ((AppData) -> AppData) -> Unit,
     LazyColumn(state = rememberRestoredLazyListState("landing-gallery"),
         modifier = Modifier.fillMaxSize()) {
         item {
-            Text("Pick a ready template, edit every section, fill it with AI, then export as HTML, draft or WordPress draft.",
+            Text("Tap a template for a fullscreen preview (demo data on/off, AI fill), edit every section, then export as HTML, draft or WordPress draft.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(12.dp))
             ChipRow(LANDING_CATEGORIES, category) { category = it }
@@ -337,6 +395,7 @@ private fun LandingGallery(d: AppData, update: ((AppData) -> AppData) -> Unit,
             val mine = d.landingTemplates.any { it.id == t.id }
             LandingTemplateCard(t, mine,
                 onUse = { onUse(t) },
+                onPreview = { preview = t },
                 onDuplicate = {
                     val copy = t.copy(id = newId(), name = t.name + " copy",
                         createdAt = System.currentTimeMillis())
@@ -351,17 +410,59 @@ private fun LandingGallery(d: AppData, update: ((AppData) -> AppData) -> Unit,
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+
+    // Fullscreen landing template preview (demo toggle + AI fill whole page).
+    preview?.let { t ->
+        TemplatePreviewDialog(
+            title = t.name,
+            subtitle = "${t.category} · Goal: ${t.goal} · " +
+                t.sections.joinToString(" · ") { it.title },
+            d = d, toast = toast,
+            onClose = { preview = null },
+            onUse = { onUse(t) },
+            onUseDemo = {
+                onUse(landingDemoTemplate(t))
+                toast("Demo page loaded — replace the sample product, prices and claims")
+            },
+            aiLabel = "✦ AI fill whole page in this template",
+            aiInputLabel = "Product / service + audience (e.g. Vitamin C serum for women 25-40)",
+            aiInputRequired = true,
+            aiPrompt = { details ->
+                landingTemplatePrompt(t, details, d.activeBrand.audience, t.goal)
+            },
+            onAiResult = { text ->
+                val parsed = parseSections(text)
+                if (parsed.isEmpty()) {
+                    toast("AI reply could not be read — try again"); false
+                } else {
+                    onUse(applyAiSections(t, parsed))
+                    toast("Page filled — edit any section in the editor")
+                    true
+                }
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            LandingPreviewContent(if (demo) landingDemoTemplate(t) else t)
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo product/brand/prices filled in — " +
+                    "\"Use with demo data\" opens the editor with this copy."
+                else "Blank template — [placeholders] are filled in the editor or by AI.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
 }
 
 @Composable
 private fun LandingTemplateCard(t: LandingTemplate, mine: Boolean, onUse: () -> Unit,
+                                onPreview: () -> Unit,
                                 onDuplicate: () -> Unit, onDelete: (() -> Unit)?) {
     val heroSec = t.sections.firstOrNull { it.key == "hero" }
     CardBox(Modifier.fillMaxWidth()) {
         // Mini preview: browser window — chrome bar, black hero with
         // lime CTA, then the template's real sections as page blocks.
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .border(1.dp, Hairline, RoundedCornerShape(16.dp))) {
+            .border(1.dp, Hairline, RoundedCornerShape(16.dp))
+            .clickable { onPreview() }) {
             Row(Modifier.fillMaxWidth().background(Soft)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -376,7 +477,7 @@ private fun LandingTemplateCard(t: LandingTemplate, mine: Boolean, onUse: () -> 
                     Text("yourpage.com", color = Muted, fontSize = 10.sp, maxLines = 1)
                 }
             }
-            Column(Modifier.fillMaxWidth().background(Ink).padding(16.dp)) {
+            Column(Modifier.fillMaxWidth().background(Color(0xFF111111)).padding(16.dp)) {
                 Text(heroSec?.headline?.ifBlank { t.name } ?: t.name, color = Color.White,
                     fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -389,7 +490,7 @@ private fun LandingTemplateCard(t: LandingTemplate, mine: Boolean, onUse: () -> 
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.clip(RoundedCornerShape(50)).background(LimeAccent)
                         .padding(horizontal = 14.dp, vertical = 6.dp)) {
-                        Text(heroSec!!.cta, color = Ink, fontSize = 12.sp,
+                        Text(heroSec!!.cta, color = Color(0xFF111111), fontSize = 12.sp,
                             fontWeight = FontWeight.Bold)
                     }
                 }
@@ -434,6 +535,7 @@ private fun LandingTemplateCard(t: LandingTemplate, mine: Boolean, onUse: () -> 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             PillButton("Use template", Modifier.weight(1f)) { onUse() }
+            PillButton("Preview", Modifier.weight(0.8f), dark = false) { onPreview() }
             IconButton(onClick = onDuplicate) {
                 Icon(Icons.Filled.ContentCopy, "Duplicate to My templates", tint = Ink)
             }

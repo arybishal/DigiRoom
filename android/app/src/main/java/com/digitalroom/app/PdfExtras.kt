@@ -146,7 +146,18 @@ fun readDocxText(file: File): String {
         var entry = zip.nextEntry
         while (entry != null) {
             if (entry.name == "word/document.xml") {
-                val xml = zip.readBytes().toString(Charsets.UTF_8)
+                // Untrusted .docx: cap the decompressed entry so a zip bomb
+                // cannot OOM the app (32 MB of XML is far beyond real docs).
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                while (true) {
+                    val n = zip.read(chunk)
+                    if (n < 0) break
+                    buf.write(chunk, 0, n)
+                    if (buf.size() > 32 * 1024 * 1024)
+                        throw IllegalStateException("This .docx is too large to open safely.")
+                }
+                val xml = buf.toString(Charsets.UTF_8.name())
                 return docxParagraphs(xml).joinToString("\n")
             }
             entry = zip.nextEntry

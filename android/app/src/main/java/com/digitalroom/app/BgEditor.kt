@@ -324,7 +324,7 @@ fun BgEditorSection(
                 (preview?.width ?: foreground.width).toFloat() /
                     (preview?.height ?: foreground.height).toFloat().coerceAtLeast(1f))
             .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFFF3F4F6)),
+            .background(Soft),
         contentAlignment = Alignment.Center,
     ) {
         when {

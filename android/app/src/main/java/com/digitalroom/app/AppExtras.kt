@@ -32,10 +32,39 @@ import java.util.Locale
 object AppLog {
     private const val MAX = 300
     val entries = mutableStateListOf<String>()
+    private val SECRET_PATTERNS = listOf(
+        // Authorization headers / bearer + basic credentials
+        Regex("(?i)(authorization\\s*[:=]\\s*)(bearer|basic)?\\s*\\S+"),
+        Regex("(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{8,}"),
+        // Provider key shapes (OpenAI/OpenRouter/Groq/xAI-style, Google AIza)
+        Regex("\\bsk-[A-Za-z0-9_-]{8,}"),
+        Regex("\\bAIza[A-Za-z0-9_-]{10,}"),
+        Regex("\\bgsk_[A-Za-z0-9_-]{8,}"),
+        // key=value / key: value secrets in URLs, JSON and error messages
+        Regex("(?i)\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|" +
+            "app[_-]?password|password|passwd|secret|token)(\\s*[:=]\\s*)[^\\s&,\"']+")
+    )
+
+    /** Strip anything that looks like a credential before it reaches the log. */
+    internal fun redact(event: String): String {
+        var out = event
+        for ((i, pattern) in SECRET_PATTERNS.withIndex()) {
+            out = pattern.replace(out) { m ->
+                when {
+                    i == 0 -> m.groupValues[1] + "<redacted>"
+                    m.groupValues.size > 2 && m.groupValues[2].isNotEmpty() ->
+                        m.groupValues[1] + m.groupValues[2] + "<redacted>"
+                    else -> "<redacted>"
+                }
+            }
+        }
+        return out
+    }
+
     fun log(event: String) {
         val ts = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
         synchronized(entries) {
-            entries.add("[$ts] $event")
+            entries.add("[$ts] ${redact(event)}")
             while (entries.size > MAX) entries.removeAt(0)
         }
     }
@@ -129,7 +158,7 @@ fun LogsScreen(back: () -> Unit, toast: (String) -> Unit) {
             if (AppLog.entries.isEmpty())
                 Text("No log entries yet.", color = Muted, fontSize = 13.sp)
             else LazyColumn(state = rememberRestoredLazyListState("logs"), modifier = Modifier.fillMaxSize()) {
-                items(AppLog.entries.size) { i ->
+                items(AppLog.entries.size, key = { it }, contentType = { "log" }) { i ->
                     Text(AppLog.entries[i], color = Ink, fontSize = 12.sp,
                         lineHeight = 17.sp, fontFamily = FontFamily.Monospace)
                 }

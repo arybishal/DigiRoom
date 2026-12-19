@@ -176,6 +176,7 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var cacheRefresh by remember { mutableStateOf(0) }
+    var bulkMode by remember { mutableStateOf(false) }
 
     fun process(uri: Uri) {
         busy = true; error = null; foreground = null; editorBitmap = null
@@ -263,6 +264,13 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     toast("${model.name} deleted")
                 })
             Spacer(Modifier.height(14.dp))
+            ChipRow(listOf("Single photo", "Bulk (many photos)"),
+                if (bulkMode) "Bulk (many photos)" else "Single photo") {
+                bulkMode = it.startsWith("Bulk") }
+            Spacer(Modifier.height(14.dp))
+            if (bulkMode) {
+                BulkBgSection(d, update, selectedModel, toast)
+            } else {
             PillButton(if (sourceUri == null) "Pick a photo" else "Pick another photo",
                 Modifier.fillMaxWidth()) {
                 pick.launch(PickVisualMediaRequest(
@@ -345,6 +353,7 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
                     contentScale = ContentScale.Fit)
             }
+            } // end single-photo mode
         }
     }
 }

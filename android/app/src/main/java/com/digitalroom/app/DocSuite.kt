@@ -116,11 +116,12 @@ val DocSuiteTools: List<ToolDef> = listOf(
 
 @Composable
 fun DocToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> Unit,
-                  go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
+                  go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit,
+                  goWorkspace: (() -> Unit)? = null) {
     when (toolId) {
         "quotation" -> QuotationScreen(d, update, go, back, toast)
-        "template-library" -> TemplateLibraryScreen(d, update, back, toast, "All")
-        "nepali-templates" -> TemplateLibraryScreen(d, update, back, toast, "Nepal")
+        "template-library" -> TemplateLibraryScreen(d, update, back, toast, "All", goWorkspace)
+        "nepali-templates" -> TemplateLibraryScreen(d, update, back, toast, "Nepal", goWorkspace)
         "passport-photo" -> PassportPhotoScreen(back, toast)
         "barcode" -> BarcodeScreen(back, toast)
         "label-maker" -> LabelMakerScreen(back, toast)
@@ -130,7 +131,7 @@ fun DocToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
         else -> {
             val def = docTypeById(toolId)
             if (def == null) Screen("Tool", back) { Text("Tool not found.", color = Muted) }
-            else DocGeneratorScreen(def, d, update, back, toast)
+            else DocGeneratorScreen(def, d, update, back, toast, goWorkspace)
         }
     }
 }
@@ -299,7 +300,8 @@ fun writeLetterheadPdf(context: Context, doc: BusinessDoc, brandName: String,
 @Composable
 fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
                        update: ((AppData) -> AppData) -> Unit,
-                       back: () -> Unit, toast: (String) -> Unit) {
+                       back: () -> Unit, toast: (String) -> Unit,
+                       goWorkspace: (() -> Unit)? = null) {
     val context = LocalContext.current
     var editingId by remember(def.id) { mutableStateOf<String?>(null) }
     var number by remember(def.id) { mutableStateOf(nextDocNumber(d, def)) }
@@ -314,6 +316,7 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
     val fields = remember(def.id) { mutableStateMapOf<String, String>() }
     var items by remember(def.id) {
         mutableStateOf(listOf(Triple("", "1", "0"))) }
+    var showTemplatePreview by remember(def.id) { mutableStateOf(false) }
 
     fun currentDoc(): BusinessDoc = BusinessDoc(
         id = editingId ?: newId(), type = def.id, title = def.title,
@@ -355,6 +358,11 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
             item {
                 Text(def.blurb + " Uses your business profile (Invoices → Business profile) " +
                     "on the PDF.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(12.dp))
+                PillButton("Preview template (demo / blank / AI fill)",
+                    Modifier.fillMaxWidth(), dark = false) {
+                    showTemplatePreview = true
+                }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.weight(1f)) { Field(number, { number = it }, "Number") }
@@ -375,7 +383,7 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
                 }
             }
             if (def.showItems) {
-                items(items.size) { idx ->
+                items(items.size, key = { it }, contentType = { "docItemRow" }) { idx ->
                     val (desc, qty, rate) = items[idx]
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -471,7 +479,7 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
                 }
                 if (saved.isNotEmpty()) SectionLabel("Saved ${def.title}s")
             }
-            items(saved) { doc ->
+            items(saved, key = { it.id }, contentType = { "savedDoc" }) { doc ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text("${doc.number} · ${doc.party.ifBlank { "—" }}",
                         fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 15.sp)
@@ -497,6 +505,62 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
             item { Spacer(Modifier.height(28.dp)) }
         }
     }
+
+    // Fullscreen document-template preview (demo toggle + AI fill whole doc).
+    if (showTemplatePreview) {
+        TemplatePreviewDialog(
+            title = def.title,
+            subtitle = def.blurb,
+            d = d, toast = toast,
+            onClose = { showTemplatePreview = false },
+            onUse = { /* already in this generator — just close */ },
+            onUseDemo = {
+                load(demoBusinessDoc(def)); editingId = null
+                number = nextDocNumber(d, def)
+                toast("Demo ${def.title.lowercase()} loaded — replace every detail")
+            },
+            aiLabel = "✦ AI fill whole ${def.title.lowercase()}",
+            aiInputLabel = "Describe it: who, items, amounts, dates…",
+            aiInputRequired = true,
+            aiPrompt = { details -> docAiFillPrompt(def, details) },
+            onAiResult = { text ->
+                val parsed = parseAiBusinessDoc(text, def)
+                if (parsed == null) {
+                    toast("AI reply could not be read — try again"); false
+                } else {
+                    load(parsed); editingId = null
+                    number = nextDocNumber(d, def)
+                    toast("AI draft ready — review every field before saving")
+                    true
+                }
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            TemplatePreviewPaper(businessDocText(
+                if (demo) demoBusinessDoc(def) else blankBusinessDoc(def),
+                if (demo) "Bright Agency" else d.activeBrand.name,
+                if (demo) BusinessProfile(name = "Bright Agency",
+                    address = "Office 12, Business Bay, Dubai, UAE",
+                    contact = "+971 50 123 4567 · hello@brightagency.example.com")
+                else d.businessProfile))
+            if (!demo) {
+                Spacer(Modifier.height(12.dp))
+                TemplatePreviewFields(
+                    listOf(def.partyLabel to "") +
+                        def.extraFields.map { it.label to "" } +
+                        if (def.showItems)
+                            listOf("Items" to "${def.itemLabel} · " +
+                                "${def.qtyLabel} · ${def.rateLabel}")
+                        else emptyList())
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo data filled in — \"Use with demo data\" " +
+                    "loads it into the form above."
+                else "Blank template — number, ${def.partyLabel.lowercase()} " +
+                    "and fields are filled in the form.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
 }
 
 // ---------- Quotation (extends Invoices — convert to invoice) ----------
@@ -520,7 +584,7 @@ fun QuotationScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     Text("No quotations yet.", fontWeight = FontWeight.SemiBold, color = Ink)
                 } else SectionLabel("Your quotations")
             }
-            items(quotations) { inv ->
+            items(quotations, key = { it.id }, contentType = { "quotation" }) { inv ->
                 val totals = invoiceTotals(inv.items, inv.taxPercent, inv.discount, inv.shipping)
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text("${inv.number} · ${inv.client.ifBlank { "No client" }}",
@@ -990,7 +1054,7 @@ fun ExpiryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
                 if (sorted.isNotEmpty()) SectionLabel("Your reminders")
             }
-            items(sorted) { item ->
+            items(sorted, key = { it.id }, contentType = { "expiryItem" }) { item ->
                 val days = daysUntil(item.expiryDate)
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1097,7 +1161,8 @@ fun NepalPostalScreen(back: () -> Unit, toast: (String) -> Unit) {
                     color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
             }
-            items(results) { p ->
+            items(results, key = { "${it.place}|${it.district}|${it.newCode}|${it.legacyCode}" },
+                contentType = { "postal" }) { p ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(p.place, fontWeight = FontWeight.SemiBold, color = Ink,
                         fontSize = 15.sp)
@@ -1129,12 +1194,14 @@ fun NepalPostalScreen(back: () -> Unit, toast: (String) -> Unit) {
 @Composable
 fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                           back: () -> Unit, toast: (String) -> Unit,
-                          initialCountry: String) {
+                          initialCountry: String,
+                          goWorkspace: (() -> Unit)? = null) {
     val context = LocalContext.current
     var country by remember { mutableStateOf(initialCountry) }
     var category by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<DocTemplate?>(null) }
+    var preview by remember { mutableStateOf<DocTemplate?>(null) }
     val fills = remember { mutableStateMapOf<String, String>() }
     var edited by remember { mutableStateOf("") }
 
@@ -1151,7 +1218,7 @@ fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(12.dp))
                 }
-                items(placeholders) { ph ->
+                items(placeholders, key = { it }, contentType = { "placeholderField" }) { ph ->
                     Field(fills[ph] ?: "", { fills[ph] = it }, ph)
                     Spacer(Modifier.height(10.dp))
                 }
@@ -1207,8 +1274,9 @@ fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         LazyColumn(state = rememberRestoredLazyListState("templates-$initialCountry"),
             modifier = Modifier.fillMaxSize()) {
             item {
-                Text("Sample documents by country and category — fill, edit and " +
-                    "export as PDF. Samples only; adapt to your situation.",
+                Text("Tap a template for a fullscreen preview (demo data on/off, " +
+                    "AI fill), then fill, edit and export as PDF. Samples only; " +
+                    "adapt to your situation.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
                 Field(query, { query = it }, "Search templates…")
@@ -1220,11 +1288,44 @@ fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 Text("${results.size} templates", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
             }
-            items(results) { t ->
+            items(results, key = { it.id }, contentType = { "docTemplate" }) { t ->
                 MenuRow(Icons.Filled.Description, t.title, "${t.country} · ${t.category}") {
-                    selected = t; fills.clear(); edited = "" }
+                    preview = t }
             }
             item { Spacer(Modifier.height(28.dp)) }
+        }
+    }
+
+    // Fullscreen template-library preview (demo toggle + AI fill whole doc).
+    preview?.let { t ->
+        TemplatePreviewDialog(
+            title = t.title,
+            subtitle = "${t.country} · ${t.category} · Sample only, not legal advice",
+            d = d, toast = toast,
+            onClose = { preview = null },
+            onUse = { selected = t; fills.clear(); edited = "" },
+            onUseDemo = {
+                selected = t; fills.clear(); fills.putAll(demoTemplateFills(t))
+                edited = ""
+                toast("Demo data loaded — replace every detail with your own")
+            },
+            aiLabel = "✦ AI fill whole template",
+            aiInputLabel = "Your details: names, dates, amounts, reason…",
+            aiInputRequired = true,
+            aiPrompt = { details -> templateAiFillPrompt(t, details) },
+            onAiResult = { text ->
+                selected = t; fills.clear(); edited = text.trim()
+                toast("AI-filled document ready — review and edit before exporting")
+                true
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            TemplatePreviewPaper(if (demo) fillDemoBraces(t.body) else t.body)
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo names/dates/amounts filled in — " +
+                    "\"Use with demo data\" loads them into the fill form."
+                else "Blank template — {{placeholders}} become fill-in fields.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }

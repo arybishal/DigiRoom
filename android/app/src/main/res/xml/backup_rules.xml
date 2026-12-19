@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android 12 Auto Backup rules. The DataStore file is AES-GCM
+     encrypted with a device-bound AndroidKeyStore key: backing it up would
+     both expose ciphertext needlessly and restore as unreadable data on a
+     new phone. The in-app backup export is the supported migration path. -->
+<full-backup-content>
+    <exclude domain="file" path="datastore/" />
+    <exclude domain="file" path="bg-models/" />
+</full-backup-content>

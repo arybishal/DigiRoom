@@ -79,7 +79,11 @@ fun parseGitHubRelease(json: String): UpdateInfo? = try {
             val a = assets.getJSONObject(i)
             val name = a.optString("name")
             val url = a.optString("browser_download_url")
-            if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) { apkUrl = url; break }
+            // Only accept an https github.com download URL: the repo string
+            // can arrive via an imported backup, and this URL decides what
+            // APK the user is prompted to install. (Android's signature
+            // check is the last line of defence, not the only one.)
+            if (name.endsWith(".apk", ignoreCase = true) && isTrustedApkUrl(url)) { apkUrl = url; break }
         }
     }
     if (tag.isBlank() || apkUrl.isBlank()) null
@@ -94,6 +98,17 @@ fun parseGitHubRelease(json: String): UpdateInfo? = try {
         )
     }
 } catch (_: Exception) { null }
+
+/** True only for https://github.com/... release asset URLs. */
+internal fun isTrustedApkUrl(url: String): Boolean = try {
+    val u = URL(url.trim())
+    u.protocol.equals("https", ignoreCase = true) &&
+        u.host.equals("github.com", ignoreCase = true)
+} catch (_: Exception) { false }
+
+/** Tag text is remote input — never let it escape the updates folder. */
+internal fun safeApkFileName(versionName: String): String =
+    "DigitalRoom-" + versionName.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".apk"
 
 object Updater {
 
@@ -144,7 +159,10 @@ object Updater {
         withContext(Dispatchers.IO) {
             try {
                 val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val out = File(dir, "DigitalRoom-${info.versionName}.apk")
+                if (!isTrustedApkUrl(info.apkUrl))
+                    return@withContext Ai.Result.Err(
+                        "Update download blocked: APK URL is not an https github.com link.")
+                val out = File(dir, safeApkFileName(info.versionName))
                 val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
                 try {
                     conn.connectTimeout = 30_000
@@ -163,6 +181,11 @@ object Updater {
                                 if (n < 0) break
                                 output.write(buf, 0, n)
                                 done += n
+                                if (done > 400L * 1024 * 1024) {
+                                    out.delete()
+                                    return@withContext Ai.Result.Err(
+                                        "Download stopped: file is larger than 400 MB.")
+                                }
                                 withContext(Dispatchers.Main) {
                                     onProgress(if (total > 0) ((done * 100) / total).toInt() else -1)
                                 }

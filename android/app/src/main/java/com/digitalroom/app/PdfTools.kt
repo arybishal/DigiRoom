@@ -604,7 +604,8 @@ fun PdfToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
                         color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(16.dp))
                 }
-                items(PDF_TOOLS.filter { it.id != "editor" }) { tool ->
+                items(PDF_TOOLS.filter { it.id != "editor" },
+                    key = { it.id }, contentType = { "pdf-tool" }) { tool ->
                     MenuRow(tool.icon, tool.title, tool.subtitle) { go(Sub.PdfTool(tool.id)) }
                 }
                 item { Spacer(Modifier.height(20.dp)) }
@@ -967,7 +968,7 @@ fun PdfToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
 
             pdfInfo?.let { data ->
                 item { SectionLabel("File information") }
-                items(data.rows) { (label, value) ->
+                items(data.rows, key = { it.first }, contentType = { "pdf-info-row" }) { (label, value) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                         Text(label, color = Muted, fontSize = 13.sp,
                             modifier = Modifier.weight(1f))
@@ -977,7 +978,8 @@ fun PdfToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
                 }
                 if (data.thumbnails.isNotEmpty()) {
                     item { SectionLabel("Pages (tap to preview)") }
-                    items(data.thumbnails.chunked(3)) { row ->
+                    itemsIndexed(data.thumbnails.chunked(3), key = { i, _ -> i },
+                        contentType = { _, _ -> "pdf-thumb-row" }) { _, row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { bmp ->
                                 Image(bmp.asImageBitmap(), "Page preview",
@@ -997,7 +999,7 @@ fun PdfToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
 
             if (results.isNotEmpty()) {
                 item { SectionLabel("Result") }
-                items(results) { file ->
+                items(results, key = { it.absolutePath }, contentType = { "pdf-result" }) { file ->
                     CardBox(Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Description, null, tint = Ink,

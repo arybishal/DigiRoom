@@ -699,3 +699,168 @@ fun fillTemplate(body: String, values: Map<String, String>): String =
     Regex("\\{\\{(.+?)\\}\\}").replace(body) { m ->
         values[m.groupValues[1]]?.takeIf { it.isNotBlank() } ?: m.value
     }
+
+// ---------- Demo documents + AI fill (fullscreen template preview) ----------
+
+/** Realistic demo value for a document-generator field key. */
+fun demoDocFieldValue(key: String): String = when (key) {
+    "method" -> "Bank transfer"
+    "against" -> "INV-001"
+    "validity" -> "15 days"
+    "reason" -> "Returned 2 unused items in original packaging."
+    "delivery" -> "Thamel, Kathmandu — within 3 working days"
+    "site" -> "ABC Cafe, Thamel, Kathmandu"
+    "scope" -> "Design and print menu boards, install signage, " +
+        "photograph the new interior for social media."
+    "deadline" -> "15 May 2026"
+    "period" -> "1–30 April 2026"
+    "opening" -> "10000"
+    "payments" -> "15000"
+    "orderRef" -> "INV-001"
+    "carrier" -> "Pathao Courier · Tracking PK-12345"
+    "workingDays" -> "26"
+    "present" -> "24"
+    "absent" -> "1"
+    "leave" -> "1"
+    "remarks" -> "Punctual; one approved leave day."
+    "achievement" -> "successfully completing the Digital Marketing " +
+        "Professional Course with distinction"
+    "issuer" -> "Bright Agency"
+    "signatory" -> "Sarah Thomas, Managing Director"
+    "role" -> "Digital Marketer"
+    "company" -> "Bright Agency"
+    "phone" -> "+971 50 123 4567"
+    "email" -> "aisha@mail.com"
+    "website" -> "brightagency.example.com"
+    "address" -> "Office 12, Business Bay, Dubai, UAE"
+    "tagline" -> "Marketing that grows sales"
+    "contact" -> "Office 12, Business Bay, Dubai, UAE\n" +
+        "+971 50 123 4567 · hello@brightagency.example.com"
+    "letter" -> "Dear ABC Cafe team,\n\nThank you for choosing Bright " +
+        "Agency for your social media management. This letter confirms " +
+        "our monthly package starting 1 May 2026.\n\nKind regards,\nAisha Khan"
+    "findings" -> "Menu boards installed and level. Interior photos " +
+        "taken (24 edited images). One spotlight near the counter is " +
+        "flickering and needs an electrician."
+    "nextSteps" -> "Client to confirm photo selection by Friday. " +
+        "Electrician visit to be booked by the cafe."
+    else -> "Sample ${key.replaceFirstChar { it.lowercase() }}"
+}
+
+/** Demo-filled document for [def] (preview / demo autofill). */
+fun demoBusinessDoc(def: DocTypeDef): BusinessDoc {
+    val party = when (def.id) {
+        "certificate", "business-card", "timesheet" -> "Aisha Khan"
+        "letterhead" -> "Bright Agency"
+        "attendance" -> "Aisha Khan (Marketing)"
+        "purchase-order" -> "Himalaya Print Suppliers"
+        "work-order", "site-visit" -> "ABC Cafe, Thamel"
+        else -> "ABC Cafe"
+    }
+    val items = if (!def.showItems) emptyList() else when (def.id) {
+        "timesheet" -> listOf(
+            InvoiceItem("Mon 27 Apr — Content planning", 8.0, 500.0),
+            InvoiceItem("Tue 28 Apr — Reel shooting", 6.0, 500.0),
+            InvoiceItem("Wed 29 Apr — Ad campaign setup", 4.0, 500.0))
+        "packing-slip" -> listOf(
+            InvoiceItem("Menu board (A3, framed)", 4.0, 0.0),
+            InvoiceItem("Table tent cards (pack of 20)", 2.0, 0.0),
+            InvoiceItem("Window sticker set", 1.0, 0.0))
+        "account-statement" -> listOf(
+            InvoiceItem("Invoice INV-001 — Social media (April)", 1.0, 20000.0),
+            InvoiceItem("Invoice INV-002 — Reel editing", 1.0, 10000.0))
+        "purchase-order" -> listOf(
+            InvoiceItem("A3 photo paper (pack)", 10.0, 850.0),
+            InvoiceItem("Ink cartridge set", 2.0, 4500.0))
+        else -> listOf(
+            InvoiceItem("Social media management (monthly)", 1.0, 20000.0),
+            InvoiceItem("Reel editing", 4.0, 2500.0))
+    }
+    val tax = if (def.showTotals && def.id !in
+        setOf("timesheet", "account-statement")) 13.0 else 0.0
+    val total = invoiceTotals(items, tax, 0.0, 0.0).total
+    return BusinessDoc(
+        id = "demo", type = def.id, title = def.title,
+        number = def.prefix + "-001", party = party,
+        dateText = LocalDate.now().toString(), items = items,
+        fields = def.extraFields.associate { it.key to demoDocFieldValue(it.key) },
+        body = when (def.id) {
+            "receipt" -> "Received with thanks."
+            "estimate" -> "Prices include design and delivery within Kathmandu."
+            else -> ""
+        },
+        currency = "NPR", taxPercent = tax,
+        paidAmount = if (def.id == "receipt") total else 0.0,
+        createdAt = System.currentTimeMillis())
+}
+
+/** Blank document skeleton for [def]. */
+fun blankBusinessDoc(def: DocTypeDef): BusinessDoc = BusinessDoc(
+    id = "blank", type = def.id, title = def.title,
+    number = def.prefix + "-___", party = "",
+    dateText = LocalDate.now().toString(),
+    fields = def.extraFields.associate { it.key to "" },
+    createdAt = System.currentTimeMillis())
+
+/** Prompt: AI fills a whole document-generator template as JSON. */
+fun docAiFillPrompt(def: DocTypeDef, details: String): String {
+    val fieldKeys = def.extraFields.joinToString(", ") {
+        "\"${it.key}\": \"${it.label}\"" }
+    return """
+        Fill this ${def.title} template from the user's details.
+        Reply with ONLY a JSON object, no markdown, in exactly this shape:
+        {"party":"${def.partyLabel} value or empty","currency":"NPR","taxPercent":0,"discount":0,"shipping":0,"note":"","fields":{$fieldKeys},"items":[{"description":"${def.itemLabel}","qty":1,"rate":0}]}
+        Rules: use only facts/amounts stated by the user — never invent prices, names or dates; rate 0 and empty strings where unknown. Currency NPR unless another is stated (AED/USD/INR/EUR/GBP/AUD/CAD). ${if (!def.showItems) "items must be an empty list for this document." else ""}
+        User details: $details
+    """.trimIndent()
+}
+
+/** Parse the AI JSON reply into a document for [def]; null if unusable. */
+fun parseAiBusinessDoc(text: String, def: DocTypeDef): BusinessDoc? {
+    val start = text.indexOf('{'); val end = text.lastIndexOf('}')
+    if (start < 0 || end <= start) return null
+    return try {
+        val o = org.json.JSONObject(text.substring(start, end + 1))
+        val fieldsObj = o.optJSONObject("fields")
+        val fields = def.extraFields.associate { f ->
+            f.key to (fieldsObj?.optString(f.key)?.trim() ?: "") }
+        val arr = o.optJSONArray("items")
+        val items = if (!def.showItems || arr == null) emptyList()
+        else (0 until arr.length()).mapNotNull { i ->
+            val it = arr.optJSONObject(i) ?: return@mapNotNull null
+            val desc = it.optString("description").trim()
+            if (desc.isBlank()) null
+            else InvoiceItem(desc,
+                it.optDouble("qty", 1.0).takeIf { q -> q > 0 } ?: 1.0,
+                it.optDouble("rate", 0.0).coerceAtLeast(0.0))
+        }
+        val party = o.optString("party").trim()
+        if (party.isBlank() && items.isEmpty() &&
+            fields.values.all { it.isBlank() }) return null
+        BusinessDoc(
+            id = newId(), type = def.id, title = def.title, party = party,
+            dateText = LocalDate.now().toString(), items = items,
+            fields = fields, body = o.optString("note").trim(),
+            currency = o.optString("currency", "NPR").uppercase().takeIf {
+                it in listOf("NPR", "AED", "USD", "INR", "EUR", "GBP", "AUD", "CAD")
+            } ?: "NPR",
+            taxPercent = o.optDouble("taxPercent", 0.0).coerceIn(0.0, 100.0),
+            discount = o.optDouble("discount", 0.0).coerceAtLeast(0.0),
+            shipping = o.optDouble("shipping", 0.0).coerceAtLeast(0.0),
+            createdAt = System.currentTimeMillis())
+    } catch (_: Exception) { null }
+}
+
+/** Demo values for every {{placeholder}} in a template-library body. */
+fun demoTemplateFills(tpl: DocTemplate): Map<String, String> =
+    templatePlaceholders(tpl.body).associateWith { demoPlaceholderValue(it) }
+
+/** Prompt: AI fills a whole template-library document from user details. */
+fun templateAiFillPrompt(tpl: DocTemplate, details: String): String = """
+    Fill this ${tpl.country} ${tpl.category} template ("${tpl.title}") using the user's details.
+    Keep the template's structure, tone and language. Replace every {{placeholder}} you can from the details; keep {{placeholder}} only where a fact is truly missing. Never invent names, amounts, dates or legal facts the user did not provide.
+    Output ONLY the completed document, no explanation.
+    Template:
+    ${tpl.body}
+    User details: $details
+""".trimIndent()

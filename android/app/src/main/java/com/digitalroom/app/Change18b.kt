@@ -375,7 +375,7 @@ fun MeetingTasksScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back:
                 if (d.meetingTasks.isEmpty())
                     Text("No tasks yet — extract from notes above.", color = Muted, fontSize = 13.sp)
             }
-            items(d.meetingTasks) { task ->
+            items(d.meetingTasks, key = { it.id }, contentType = { "meeting-task" }) { task ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
@@ -496,7 +496,7 @@ fun HabitScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
                 SectionLabel("Your habits (${d.habits.size})")
             }
-            items(d.habits) { habit ->
+            items(d.habits, key = { it.id }, contentType = { "habit" }) { habit ->
                 val streak = habitStreak(habit.doneDates, today)
                 val week = habitWeekCount(habit.doneDates, today)
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -593,7 +593,7 @@ fun ExpenseScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 if (d.expenses.isEmpty())
                     Text("No expenses yet.", color = Muted, fontSize = 13.sp)
             }
-            items(d.expenses.take(50)) { e ->
+            items(d.expenses.take(50), key = { it.id }, contentType = { "expense" }) { e ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

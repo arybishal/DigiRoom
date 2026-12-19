@@ -51,7 +51,7 @@ fun artKindForCategory(category: String): ArtKind = when (category) {
     "Content", "Text Tools" -> ArtKind.Drafts
     "Marketing" -> ArtKind.Tracker
     "Business" -> ArtKind.Salary
-    "AI Studio" -> ArtKind.Assets
+    "AI Tools", "Design" -> ArtKind.Assets
     "Job" -> ArtKind.Cv
     "Productivity" -> ArtKind.Schedule
     "Calculators", "Converters", "Developer Tools", "PDF Tools" -> ArtKind.Search

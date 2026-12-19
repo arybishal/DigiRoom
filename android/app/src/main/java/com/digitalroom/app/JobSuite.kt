@@ -68,7 +68,7 @@ fun SampleCard(title: String, subtitle: String, selected: Boolean,
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
         Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(6.dp))
-        Text(if (selected) "Loaded below — edit it" else "Tap to use this sample",
+        Text(if (selected) "Loaded below — edit it" else "Tap to preview",
             color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -78,6 +78,61 @@ fun fmtMoney(v: Double): String =
     else "%,.2f".format(v)
 fun parseMoney(s: String): Double =
     s.replace(",", "").replace(Regex("[^0-9.\\-]"), "").toDoubleOrNull() ?: 0.0
+
+// ---------- Template preview helpers (demo autofill + AI fill) ----------
+
+/** Demo-filled tracker entry for a tracker template. */
+fun demoTrackerApplication(name: String, tpl: JobApplication): JobApplication =
+    tpl.copy(
+        company = "Bright Agency", role = "Digital Marketer",
+        location = "Dubai, UAE", salary = "AED 6,000-8,000",
+        link = "brightagency.example.com/careers",
+        notes = when {
+            "Referral" in name -> "Referred by: Aisha Khan (Marketing team)\n" +
+                "Thank-you message sent: Yes\nNext step: HR screening call"
+            "Walk-in" in name -> "Visited office on: ${todayIso()}\n" +
+                "Spoke with: Sarah Thomas (HR)\nDocuments given: CV + portfolio"
+            else -> "Applied via: Company website\nCV version sent: " +
+                "Digital Marketer v2\nContact person: Sarah Thomas (HR)"
+        })
+
+fun trackerAiPrompt(templateName: String, details: String): String = """
+    Turn these job-application details into tracker fields for a "$templateName" entry.
+    Output EXACTLY these lines, nothing else:
+    Company: <company or empty>
+    Role: <job title or empty>
+    Status: <one of Wishlist, Applied, Screening, Interview, Offer, Rejected, Accepted>
+    Location: <location or empty>
+    Salary: <salary as stated or empty>
+    Notes: <short notes: how applied, contact person, next step>
+    Never invent a company, salary or date the user did not state.
+    Details: $details
+""".trimIndent()
+
+/** Parse tracker AI lines; null when nothing usable. */
+fun parseAiTracker(text: String, base: JobApplication): JobApplication? {
+    fun field(label: String): String = text.lines().firstOrNull {
+        it.trim().startsWith("$label:", ignoreCase = true)
+    }?.substringAfter(":")?.trim() ?: ""
+    val company = field("Company"); val role = field("Role")
+    if (company.isBlank() && role.isBlank()) return null
+    val status = JOB_STATUSES.firstOrNull {
+        it.equals(field("Status"), ignoreCase = true) } ?: base.status
+    return base.copy(company = company, role = role, status = status,
+        location = field("Location"), salary = field("Salary"),
+        notes = field("Notes").ifBlank { base.notes })
+}
+
+/** Parse LinkedIn AI output (HEADLINES:/SUMMARY:) into headlines + summary. */
+fun parseAiLinkedIn(text: String): Pair<List<String>, String> {
+    val parts = text.split("SUMMARY:", ignoreCase = true)
+    val headlines = parts.firstOrNull()?.lines()
+        ?.map { it.trim().removePrefix("HEADLINES:").trim() }
+        ?.filter { it.matches(Regex("^\\d+\\..*")) }
+        ?.map { it.replace(Regex("^\\d+\\.\\s*"), "").take(220) }
+        ?: emptyList()
+    return headlines to (parts.getOrNull(1)?.trim() ?: text.trim())
+}
 
 // ---------- Interview Prep: samples (#15) + AI ----------
 data class InterviewQ(val question: String, val answer: String, val tip: String)
@@ -549,6 +604,7 @@ fun InterviewPrepScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
     var practiceIdx by remember { mutableStateOf(0) }
     var revealed by remember { mutableStateOf(false) }
     var openQ by remember { mutableStateOf<String?>(null) }
+    var showSamplePreview by remember { mutableStateOf(false) }
     val effectiveRole = customRole.ifBlank { role }
     val sample = interviewSample(role)
 
@@ -567,6 +623,11 @@ fun InterviewPrepScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                     "Or type your exact role (e.g. Barista, Nurse)")
                 Spacer(Modifier.height(8.dp))
                 ChipRow(listOf("Fresher", "Mid-level", "Senior"), level) { level = it }
+                Spacer(Modifier.height(10.dp))
+                PillButton("Preview $role sample set (demo / blank / AI fill)",
+                    Modifier.fillMaxWidth(), dark = false) {
+                    showSamplePreview = true
+                }
                 SectionLabel("Practice mode — $role")
                 val q = sample.questions[practiceIdx % sample.questions.size]
                 CardBox(Modifier.fillMaxWidth()) {
@@ -594,7 +655,8 @@ fun InterviewPrepScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                 }
                 SectionLabel("Sample Q&A — $role (tap to open, copy to edit)")
             }
-            items(sample.questions) { item ->
+            items(sample.questions, key = { it.question },
+                    contentType = { "interview-q" }) { item ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(Modifier.clickable {
                         openQ = if (openQ == item.question) null else item.question
@@ -638,12 +700,59 @@ fun InterviewPrepScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
             }
         }
     }
+
+    // Fullscreen interview sample preview (demo toggle + AI fill).
+    if (showSamplePreview) {
+        TemplatePreviewDialog(
+            title = "$role interview sample set",
+            subtitle = "${sample.questions.size} questions with sample answers and tips",
+            d = d, toast = toast,
+            onClose = { showSamplePreview = false },
+            onUse = {
+                output = sample.questions.joinToString("\n\n") {
+                    "Q: ${it.question}\nA: ${it.answer}\nTip: ${it.tip}" }
+                toast("Sample set loaded in your notes — personalise the [brackets]")
+            },
+            onUseDemo = {
+                output = sample.questions.joinToString("\n\n") {
+                    "Q: ${it.question}\nA: ${fillDemoBrackets(it.answer)}\n" +
+                        "Tip: ${it.tip}" }
+                toast("Demo answers loaded — replace with your real experience")
+            },
+            aiLabel = "✦ AI fill Q&A for $effectiveRole",
+            aiInputLabel = "Paste the job description (optional)",
+            aiPrompt = { details ->
+                interviewPrompt(effectiveRole, level,
+                    details.ifBlank { jd }, 10)
+            },
+            onAiResult = { text ->
+                output = text.trim()
+                toast("AI Q&A ready in your notes below")
+                true
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            TemplatePreviewPaper(sample.questions.joinToString("\n\n") { q ->
+                if (demo) "Q: ${q.question}\nA: ${fillDemoBrackets(q.answer)}\n" +
+                    "Tip: ${q.tip}"
+                else "Q: ${q.question}\nA: ____________________\n" +
+                    "Tip: ${q.tip}"
+            })
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo answers filled in — swap in your real " +
+                    "examples and numbers before the interview."
+                else "Blank answer lines — practise writing your own answers, " +
+                    "then compare with Demo data on.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
 }
 
 // ---------- Job Application Tracker screen ----------
 @Composable
 fun JobTrackerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
-                     back: () -> Unit, toast: (String) -> Unit) {
+                     back: () -> Unit, toast: (String) -> Unit,
+                     goWorkspace: (() -> Unit)? = null) {
     var filter by remember { mutableStateOf("All") }
     var editingId by remember { mutableStateOf<String?>(null) }
     var company by remember { mutableStateOf("") }
@@ -655,6 +764,8 @@ fun JobTrackerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var salary by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var previewTemplate by remember {
+        mutableStateOf<Pair<String, JobApplication>?>(null) }
     val stats = trackerStats(d.jobApplications)
     val shown = sortedApplications(d.jobApplications)
         .filter { filter == "All" || it.status == filter }
@@ -758,9 +869,7 @@ fun JobTrackerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 Row(Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TRACKER_TEMPLATES.forEach { (name, tpl) ->
-                        Chip(name, false) {
-                            loadIntoForm(tpl); toast("Template loaded — fill company & role")
-                        }
+                        Chip(name, false) { previewTemplate = name to tpl }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -777,7 +886,7 @@ fun JobTrackerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     "Nothing here yet — add an application or load the samples.",
                     color = Muted, fontSize = 13.sp)
             }
-            items(shown, key = { it.id }) { app ->
+            items(shown, key = { it.id }, contentType = { "job-application" }) { app ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -837,6 +946,56 @@ fun JobTrackerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
             item { Spacer(Modifier.height(20.dp)) }
         }
     }
+
+    // Fullscreen tracker-template preview (demo toggle + AI fill).
+    previewTemplate?.let { (name, tpl) ->
+        TemplatePreviewDialog(
+            title = name,
+            subtitle = "Job application tracker template",
+            d = d, toast = toast,
+            onClose = { previewTemplate = null },
+            onUse = {
+                loadIntoForm(tpl)
+                toast("Template loaded — fill company & role")
+            },
+            onUseDemo = {
+                loadIntoForm(demoTrackerApplication(name, tpl))
+                toast("Demo entry loaded — replace with your real application")
+            },
+            aiLabel = "✦ AI fill this tracker entry",
+            aiInputLabel = "Describe the application (company, role, how you applied…)",
+            aiInputRequired = true,
+            aiPrompt = { details -> trackerAiPrompt(name, details) },
+            onAiResult = { text ->
+                val parsed = parseAiTracker(text, tpl)
+                if (parsed == null) {
+                    toast("AI reply could not be read — try again"); false
+                } else {
+                    loadIntoForm(parsed)
+                    toast("AI-filled entry loaded — review, then Add application")
+                    true
+                }
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            val shown = if (demo) demoTrackerApplication(name, tpl) else tpl
+            TemplatePreviewFields(listOf(
+                "Company" to shown.company,
+                "Role" to shown.role,
+                "Status" to shown.status,
+                "Applied" to fmtIsoDate(shown.appliedDate),
+                "Follow-up" to fmtIsoDate(shown.followUpDate),
+                "Location" to shown.location,
+                "Salary" to shown.salary,
+                "Notes" to shown.notes))
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo application filled in — dates and follow-up " +
+                    "are set from the template."
+                else "Blank template — status, dates and note prompts are " +
+                    "pre-filled; company and role are yours to add.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
 }
 
 // ---------- LinkedIn Headline & Summary screen ----------
@@ -853,6 +1012,7 @@ fun LinkedInScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
     var summary by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var selectedSample by remember { mutableStateOf<String?>(null) }
+    var previewSample by remember { mutableStateOf<LinkedInSample?>(null) }
     val clipboard = LocalClipboardManager.current
 
     Screen("LinkedIn Headline & Summary", onBack = back) {
@@ -918,23 +1078,67 @@ fun LinkedInScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                     { summary = it }, toast, minLines = 8)
                 SectionLabel("Samples by role")
             }
-            items(LINKEDIN_SAMPLES.chunked(2)) { row ->
+            items(LINKEDIN_SAMPLES.chunked(2),
+                    key = { row -> row.first().role },
+                    contentType = { "sample-row" }) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(bottom = 10.dp)) {
                     row.forEach { sample ->
                         SampleCard(sample.role, sample.headline,
                             selectedSample == sample.role, Modifier.weight(1f)) {
-                            selectedSample = sample.role
-                            role = sample.role
-                            headlines = listOf(sample.headline)
-                            summary = sample.summary
-                            toast("Sample loaded — replace the [brackets]")
+                            previewSample = sample
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
             item { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+
+    // Fullscreen LinkedIn sample preview (demo toggle + AI fill).
+    previewSample?.let { sample ->
+        TemplatePreviewDialog(
+            title = "${sample.role} — LinkedIn sample",
+            subtitle = "Headline (max 220 characters) + About summary",
+            d = d, toast = toast,
+            onClose = { previewSample = null },
+            onUse = {
+                selectedSample = sample.role; role = sample.role
+                headlines = listOf(sample.headline); summary = sample.summary
+                toast("Sample loaded — replace the [brackets]")
+            },
+            onUseDemo = {
+                selectedSample = sample.role; role = sample.role
+                headlines = listOf(fillDemoBrackets(sample.headline))
+                summary = fillDemoBrackets(sample.summary)
+                toast("Demo profile loaded — replace with your real details")
+            },
+            aiLabel = "✦ AI fill LinkedIn profile for ${sample.role}",
+            aiInputLabel = "Your skills, years and best achievement (optional)",
+            aiPrompt = { details ->
+                linkedInPrompt(sample.role,
+                    details.ifBlank { skills }, achievement, years, industry)
+            },
+            onAiResult = { text ->
+                val (heads, sum) = parseAiLinkedIn(text)
+                selectedSample = null; role = sample.role
+                headlines = heads; summary = sum
+                toast("AI profile ready — review headlines and summary")
+                true
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            TemplatePreviewFields(listOf(
+                "Headline" to if (demo) fillDemoBrackets(sample.headline)
+                    else sample.headline,
+                "About / Summary" to if (demo) fillDemoBrackets(sample.summary)
+                    else sample.summary))
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo details filled in where the sample had " +
+                    "[brackets]."
+                else "Blank template — [brackets] show what to personalise.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
@@ -954,6 +1158,7 @@ fun ResignationScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
     var letter by remember {
         mutableStateOf(RESIGNATION_TEMPLATES[0].body) }
     var busy by remember { mutableStateOf(false) }
+    var previewTemplate by remember { mutableStateOf<ResignationTemplate?>(null) }
     val template = RESIGNATION_TEMPLATES.first { it.id == templateId }
 
     fun refill() {
@@ -968,15 +1173,15 @@ fun ResignationScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                     "share or export PDF.")
                 SectionLabel("Template")
             }
-            items(RESIGNATION_TEMPLATES.chunked(2)) { row ->
+            items(RESIGNATION_TEMPLATES.chunked(2),
+                    key = { row -> row.first().name },
+                    contentType = { "sample-row" }) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(bottom = 10.dp)) {
                     row.forEach { tpl ->
                         SampleCard(tpl.name, tpl.description,
                             templateId == tpl.id, Modifier.weight(1f)) {
-                            templateId = tpl.id
-                            letter = fillResignation(tpl, name, manager, company,
-                                jobTitle, lastDay)
+                            previewTemplate = tpl
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -1026,6 +1231,62 @@ fun ResignationScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
             }
         }
     }
+
+    // Fullscreen resignation template preview (demo toggle + AI fill).
+    previewTemplate?.let { tpl ->
+        TemplatePreviewDialog(
+            title = "${tpl.name} resignation letter",
+            subtitle = tpl.description,
+            d = d, toast = toast,
+            onClose = { previewTemplate = null },
+            onUse = {
+                templateId = tpl.id
+                letter = fillResignation(tpl, name, manager, company,
+                    jobTitle, lastDay)
+                toast("${tpl.name} template selected")
+            },
+            onUseDemo = {
+                templateId = tpl.id
+                name = "Aisha Khan"; manager = "Sarah Thomas"
+                company = "Bright Agency"; jobTitle = "Digital Marketer"
+                lastDay = "31 January 2027"
+                letter = fillDemoBrackets(fillResignation(tpl, name, manager,
+                    company, jobTitle, lastDay))
+                toast("Demo letter loaded — replace every detail with your own")
+            },
+            aiLabel = "✦ AI fill whole resignation letter",
+            aiInputLabel = "Your details + reason (name, role, company, last day…)",
+            aiInputRequired = name.isBlank() && company.isBlank(),
+            aiPrompt = { details ->
+                "Write a resignation letter based on this template, filled " +
+                    "with the user's details. Keep the template's tone and " +
+                    "structure. Use [brackets] only where a fact is missing; " +
+                    "never invent names, dates or reasons. Output ONLY the letter.\n" +
+                    "Template (${tpl.name}):\n${tpl.body}\n" +
+                    "Known details: name=$name, manager=$manager, " +
+                    "role=$jobTitle, company=$company, last day=$lastDay.\n" +
+                    "Extra details: $details"
+            },
+            onAiResult = { text ->
+                templateId = tpl.id; letter = text.trim()
+                toast("Letter ready — review before sending")
+                true
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            TemplatePreviewPaper(
+                if (demo) fillDemoBrackets(fillResignation(tpl,
+                    "Aisha Khan", "Sarah Thomas", "Bright Agency",
+                    "Digital Marketer", "31 January 2027"))
+                else tpl.body)
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo letter filled in — \"Use with demo data\" " +
+                    "also fills the detail fields."
+                else "Blank template — [brackets] are filled from your " +
+                    "details below or by AI.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
 }
 
 // ---------- Salary Negotiation / Offer Comparison screen ----------
@@ -1046,6 +1307,7 @@ fun SalaryScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
     var script by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var selectedScript by remember { mutableStateOf<String?>(null) }
+    var previewScript by remember { mutableStateOf<NegotiationScript?>(null) }
     val current = OfferBreakdown(parseMoney(curBase), parseMoney(curBonus),
         parseMoney(curBenefits), 0.0)
     val offer = OfferBreakdown(parseMoney(offBase), parseMoney(offBonus),
@@ -1122,15 +1384,15 @@ fun SalaryScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                 }
                 SectionLabel("Negotiation scripts (samples)")
             }
-            items(NEGOTIATION_SCRIPTS.chunked(2)) { row ->
+            items(NEGOTIATION_SCRIPTS.chunked(2),
+                    key = { row -> row.first().scenario },
+                    contentType = { "sample-row" }) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(bottom = 10.dp)) {
                     row.forEach { s ->
                         SampleCard(s.scenario, s.script.take(90) + "…",
                             selectedScript == s.scenario, Modifier.weight(1f)) {
-                            selectedScript = s.scenario
-                            script = s.script
-                            toast("Script loaded — fill the [brackets]")
+                            previewScript = s
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -1152,6 +1414,46 @@ fun SalaryScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                     toast, minLines = 7)
                 Spacer(Modifier.height(20.dp))
             }
+        }
+    }
+
+    // Fullscreen negotiation-script preview (demo toggle + AI fill).
+    previewScript?.let { s ->
+        TemplatePreviewDialog(
+            title = s.scenario,
+            subtitle = "Salary negotiation script sample",
+            d = d, toast = toast,
+            onClose = { previewScript = null },
+            onUse = {
+                selectedScript = s.scenario; script = s.script
+                toast("Script loaded — fill the [brackets]")
+            },
+            onUseDemo = {
+                selectedScript = s.scenario
+                script = fillDemoBrackets(s.script)
+                toast("Demo script loaded — replace amounts with your own")
+            },
+            aiLabel = "✦ AI fill script for my situation",
+            aiInputLabel = "Your role + situation (optional)",
+            aiPrompt = { details ->
+                salaryPrompt(details.ifBlank {
+                    role.ifBlank { "professional" } },
+                    fmtMoney(current.total), fmtMoney(offer.total), s.scenario)
+            },
+            onAiResult = { text ->
+                selectedScript = s.scenario; script = text.trim()
+                toast("AI script ready — review below")
+                true
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            TemplatePreviewPaper(
+                if (demo) fillDemoBrackets(s.script) else s.script)
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo amounts/details filled in — use your real " +
+                    "numbers from the comparison above."
+                else "Blank script — [brackets] show what to personalise.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
@@ -1250,6 +1552,7 @@ fun NoticePeriodScreen(back: () -> Unit, toast: (String) -> Unit) {
 @Composable
 fun ExperienceScreen(back: () -> Unit, toast: (String) -> Unit) {
     var input by remember { mutableStateOf("") }
+    var showSamplePreview by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ExperienceResult?>(null) }
     val clipboard = LocalClipboardManager.current
     Screen("Experience Calculator", onBack = back) {
@@ -1272,6 +1575,11 @@ fun ExperienceScreen(back: () -> Unit, toast: (String) -> Unit) {
                         input = EXPERIENCE_SAMPLE
                         result = calculateExperience(EXPERIENCE_SAMPLE)
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                PillButton("Preview sample (demo / blank)",
+                    Modifier.fillMaxWidth(), dark = false) {
+                    showSamplePreview = true
                 }
                 result?.let { r ->
                     Spacer(Modifier.height(14.dp))
@@ -1318,6 +1626,42 @@ fun ExperienceScreen(back: () -> Unit, toast: (String) -> Unit) {
                     color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                 Spacer(Modifier.height(20.dp))
             }
+        }
+    }
+
+    // Fullscreen experience-sample preview (demo toggle; calculator, no AI).
+    if (showSamplePreview) {
+        TemplatePreviewDialog(
+            title = "Experience sample",
+            subtitle = "One job per line — overlaps are merged, never double-counted",
+            d = null, toast = toast,
+            onClose = { showSamplePreview = false },
+            onUse = {
+                input = EXPERIENCE_SAMPLE
+                result = calculateExperience(EXPERIENCE_SAMPLE)
+                toast("Sample loaded — replace with your jobs")
+            },
+            onUseDemo = {
+                input = EXPERIENCE_SAMPLE
+                result = calculateExperience(EXPERIENCE_SAMPLE)
+                toast("Sample loaded — replace with your jobs")
+            }
+        ) { demo ->
+            if (demo) {
+                val r = calculateExperience(EXPERIENCE_SAMPLE)
+                TemplatePreviewPaper(EXPERIENCE_SAMPLE +
+                    "\n\nTotal experience: ${r.summary} " +
+                    "(${r.totalMonths} months, overlaps merged)")
+            } else {
+                TemplatePreviewPaper(
+                    "[Role], [YYYY-MM] to [YYYY-MM or Present]\n" +
+                    "[Role], [YYYY-MM] to [YYYY-MM]\n" +
+                    "[Role], [YYYY-MM] to [YYYY-MM]")
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo jobs with the calculated total."
+                else "Blank format — one job per line, role before the comma.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }

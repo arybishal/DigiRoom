@@ -10,11 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -27,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -54,7 +55,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
@@ -63,32 +66,27 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * App-wide dark state, set from the saved theme mode in DigitalRoomApp.
- * Design system v5.0 (docs-v2/DESIGN_SYSTEM.md): TRUE MINIMAL white/black.
- * White background everywhere, black icons, black text. Always light —
- * system dark mode is ignored. Primary = black bg / white text; cards
- * white with hairline border; icons black on light-grey circles. Indigo
- * survives only as a tiny dot/link accent (Indigo), never as a block.
+ * Design system: TRUE MINIMAL white/black in Light; near-black surfaces
+ * with off-white text in Dark (v0.9.1). Theme mode Light/Dark/System is
+ * chosen in Workspace → Appearance and persisted in AppData.themeMode.
  */
-var IsDark by mutableStateOf(false) // kept for compat; always false in v5
-val Accent = Color(0xFF111111) // primary: black
-val OnAccent = Color.White
-val Indigo = Color(0xFF4F46E5) // sparing: small dots / links only
-val AccentSoft = Color(0xFFF3F4F6)
-val TrueBlack = Color(0xFF111111)
-val Charcoal = Color.White // ex-dark sheets are white in v5
-val CharcoalSoft = Color(0xFFF3F4F6)
-val OliveCircle = Color(0xFFF3F4F6)
-val Ink = Color(0xFF111111)
-val OnInk = Color.White
-val Paper = Color.White
-val Card = Color.White
-val Soft = Color(0xFFF7F7F8)
-val Hairline = Color(0xFFE5E7EB)
-val Outline: Color get() = Hairline
-val Muted = Color(0xFF6B7280)
-val MutedOnBlack = Color(0xFF6B7280)
-val Green = Color(0xFF15803D)
+// Theme tokens (v0.9.1 Light/Dark/System — see Theme.kt). Getters over
+// AppDarkState so all token-using UI re-themes live; reading them in
+// composition subscribes to the state.
+val Accent: Color get() = if (AppDarkState.value) DarkInk else LightInk
+val OnAccent: Color get() = if (AppDarkState.value) Color(0xFF111111) else Color.White
+val AccentSoft: Color get() = if (AppDarkState.value) DarkAccentSoft else LightAccentSoft
+val TrueBlack: Color get() = if (AppDarkState.value) DarkInk else LightInk
+val Charcoal: Color get() = if (AppDarkState.value) DarkCard else Color.White
+val CharcoalSoft: Color get() = if (AppDarkState.value) DarkSoft else LightAccentSoft
+val Ink: Color get() = if (AppDarkState.value) DarkInk else LightInk
+val Paper: Color get() = if (AppDarkState.value) DarkPaper else LightPaper
+val Card: Color get() = if (AppDarkState.value) DarkCard else LightCard
+val Soft: Color get() = if (AppDarkState.value) DarkSoft else LightSoft
+val Hairline: Color get() = if (AppDarkState.value) DarkHairline else LightHairline
+val Muted: Color get() = if (AppDarkState.value) DarkMuted else LightMuted
+val MutedOnBlack: Color get() = if (AppDarkState.value) DarkMuted else LightMuted
+val Green: Color get() = if (AppDarkState.value) Color(0xFF4ADE80) else Color(0xFF15803D)
 
 val Jakarta = FontFamily(
     Font(R.font.plus_jakarta_sans_400, FontWeight.Normal),
@@ -255,6 +253,8 @@ sealed interface Sub {
     data object Experience : Sub
     data object PlagiarismChecker : Sub
     data object UrlShortener : Sub
+    data class AiTool(val toolId: String) : Sub // v0.9.1 AI Tools category
+    data class Tool091(val toolId: String) : Sub // v0.9.1 Design + extra tools
 }
 
 // ---------- Favourite this tool (heart in the tool header) ----------
@@ -328,6 +328,8 @@ fun favouriteToolIdFor(sub: Sub?, tab: Tab): String? = when (sub) {
     is Sub.CalcTool -> sub.toolId
     is Sub.DocTool -> sub.toolId
     is Sub.ExtraTool -> sub.toolId
+    is Sub.AiTool -> sub.toolId
+    is Sub.Tool091 -> sub.toolId
     is Sub.TemplateEdit, is Sub.WpEdit, Sub.Logs -> null
 }
 
@@ -360,54 +362,91 @@ fun favouriteAction(toolId: String?, d: AppData,
 fun DigitalRoomApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<AppData?>(null) }
-    var tab by remember { mutableStateOf(Tab.Home) }
+    // Explicit holders so the navigation/update lambdas below can be
+    // remembered ONCE with stable identity. Previously every root
+    // recomposition (snackbar, download progress, chat sheet) recreated
+    // update/navigate/back and invalidated every screen.
+    val dataState = remember { mutableStateOf<AppData?>(null) }
+    var data by dataState
+    val tabState = remember { mutableStateOf(Tab.Home) }
+    var tab by tabState
     val scrollStates = remember { ScrollStateStore() }
     // Proper back stack: back = one step back (sub-screen -> parent,
     // tab -> Home, Home -> exit). Sheets/dialogs dismiss themselves first.
-    var subStack by remember { mutableStateOf<List<Sub>>(emptyList()) }
+    val subStackState = remember { mutableStateOf<List<Sub>>(emptyList()) }
+    var subStack by subStackState
     val sub: Sub? = subStack.lastOrNull()
-    fun navigate(next: Sub) {
-        if (subStack.lastOrNull() != next) subStack = subStack + next
-    }
-    fun back() {
-        when (navBackAction(subStack.isEmpty(), tab == Tab.Home)) {
-            "pop" -> subStack = subStack.dropLast(1)
-            "home" -> tab = Tab.Home
+    val navigate: (Sub) -> Unit = remember { { next ->
+        if (subStackState.value.lastOrNull() != next)
+            subStackState.value = subStackState.value + next
+    } }
+    val back: () -> Unit = remember { {
+        when (navBackAction(subStackState.value.isEmpty(), tabState.value == Tab.Home)) {
+            "pop" -> subStackState.value = subStackState.value.dropLast(1)
+            "home" -> tabState.value = Tab.Home
         }
-    }
-    fun clearSub() { subStack = emptyList() }
+    } }
+    val goTab: (Tab) -> Unit = remember { { t -> tabState.value = t; subStackState.value = emptyList() } }
+    val goWorkspace: () -> Unit = remember { { tabState.value = Tab.Workspace; subStackState.value = emptyList() } }
     var showChat by remember { mutableStateOf(false) }
     val chatMessages = remember { mutableStateListOf<ChatMsg>() }
     val snackbar = remember { SnackbarHostState() }
-
-    LaunchedEffect(Unit) { data = Store.load(context) }
-    val d = data
-    if (d == null) {
-        Box(Modifier.fillMaxSize().background(Paper), Alignment.Center) { CircularProgressIndicator(color = Ink) }
-        return
-    }
     val saveMutex = remember { Mutex() }
-    fun update(fn: (AppData) -> AppData) {
+    val update: ((AppData) -> AppData) -> Unit = remember { { fn ->
         // Always apply to the LATEST state (not the snapshot captured at
         // composition time) and serialize saves, writing the newest snapshot,
         // so rapid updates (save key -> select model) can never overwrite
         // each other with stale whole-JSON saves.
-        val current = data ?: return
-        data = fn(current)
-        scope.launch { saveMutex.withLock { data?.let { Store.save(context, it) } } }
-    }
-    fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
+        val current = dataState.value
+        if (current != null) {
+            dataState.value = fn(current)
+            // Encode+encrypt of the whole AppData JSON is CPU work; keep it
+            // off the main thread so updates (favourite, copy, save) never
+            // drop scroll/animation frames. Mutex still serialises saves
+            // and each save writes the newest snapshot.
+            scope.launch {
+                saveMutex.withLock {
+                    val snapshot = dataState.value
+                    if (snapshot != null) withContext(Dispatchers.IO) {
+                        Store.save(context, snapshot)
+                    }
+                }
+            }
+        }
+    } }
+    val toast: (String) -> Unit = remember { { msg -> scope.launch { snackbar.showSnackbar(msg) } } }
     // AI Cost Tracker: capture provider-reported token usage (v0.8).
-    SideEffect {
-        Ai.baseUrlOverrides = d.providerBaseUrls
+    // Set once (stable update lambda) instead of on every recomposition.
+    LaunchedEffect(Unit) {
         Ai.onUsage = { u ->
             update { it.copy(usageLog = addUsage(it.usageLog, UsageEntry(newId(),
                 u.provider, u.model, u.inputTokens, u.outputTokens, u.images,
                 u.feature, System.currentTimeMillis()))) }
         }
     }
-    BackHandler(enabled = subStack.isNotEmpty() || tab != Tab.Home) { back() }
+
+    LaunchedEffect(Unit) { data = withContext(Dispatchers.IO) { Store.load(context) } }
+    val d = data
+    if (d == null) {
+        Box(Modifier.fillMaxSize().background(Paper), Alignment.Center) { CircularProgressIndicator(color = Ink) }
+        return
+    }
+    LaunchedEffect(d.providerBaseUrls) { Ai.baseUrlOverrides = d.providerBaseUrls }
+    // Theme (Light/Dark/System) + status/navigation bar icon contrast.
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = resolveThemeDark(d.themeMode, systemDark)
+    val view = androidx.compose.ui.platform.LocalView.current
+    SideEffect {
+        AppDarkState.value = darkTheme
+        val window = (view.context as? android.app.Activity)?.window
+        if (window != null) {
+            val controller = androidx.core.view.WindowCompat
+                .getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+    BackHandler(enabled = subStack.isNotEmpty() || tab != Tab.Home, onBack = back)
 
     // ---- auto-update ----
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -429,37 +468,26 @@ fun DigitalRoomApp() {
     LaunchedEffect(Unit) { if (d.autoUpdateCheck) checkUpdates(manual = false) }
 
     if (!d.onboardingDone) {
-        MaterialTheme(colorScheme = lightColorScheme(
-            primary = Accent, onPrimary = OnAccent, background = Paper,
-            onBackground = Ink, surface = Card, onSurface = Ink),
+        MaterialTheme(colorScheme = appColorScheme(darkTheme),
             typography = AppTypography, shapes = AppShapes) {
             OnboardingScreen {
                 AppLog.log("Onboarding completed")
-                update { it.copy(onboardingDone = true) }
+                update { it.copy(onboardingDone = true, themeMigrated = true) }
             }
         }
         return
     }
-    // v5: always white/black minimal — ignore system dark mode + saved theme.
-    if (IsDark) IsDark = false
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = Accent, onPrimary = OnAccent, primaryContainer = AccentSoft, onPrimaryContainer = Accent,
-        secondary = TrueBlack, onSecondary = Color.White, secondaryContainer = Soft, onSecondaryContainer = TrueBlack,
-        background = Paper, onBackground = Ink, surface = Card, onSurface = Ink,
-        surfaceVariant = Soft, onSurfaceVariant = Muted, outline = Hairline, outlineVariant = Hairline,
-        inverseSurface = TrueBlack, inverseOnSurface = Color.White, inversePrimary = Accent,
-        error = Color(0xFFB3261E), onError = Color.White
-    ), typography = AppTypography, shapes = AppShapes) {
+    MaterialTheme(colorScheme = appColorScheme(darkTheme),
+        typography = AppTypography, shapes = AppShapes) {
     CompositionLocalProvider(
         LocalScrollStates provides scrollStates,
         // Heart in the current tool's header (null on Home/Create/Workspace).
         LocalFavouriteTool provides favouriteAction(
-            favouriteToolIdFor(sub, tab), d, ::update, ::toast)
+            favouriteToolIdFor(sub, tab), d, update, toast)
     ) {
 
-    val onHome = false // v4: Home uses the same clean Paper surface
     Scaffold(
-        containerColor = if (onHome) TrueBlack else Paper,
+        containerColor = Paper,
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (sub == null) {
@@ -473,9 +501,9 @@ fun DigitalRoomApp() {
         },
         bottomBar = {
             // Floating dark pill nav with sliding accent bubble (reference).
-            Box(Modifier.fillMaxWidth().background(if (onHome) TrueBlack else Paper)
+            Box(Modifier.fillMaxWidth()
                 .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                BottomNav(tab, subActive = sub != null) { t -> tab = t; clearSub() }
+                BottomNav(tab, subActive = sub != null, onSelect = goTab)
             }
         }
     ) { pad ->
@@ -484,107 +512,107 @@ fun DigitalRoomApp() {
                 null -> androidx.compose.animation.AnimatedContent(
                     targetState = tab, label = "tabContent",
                     transitionSpec = {
-                        (androidx.compose.animation.fadeIn(
-                            androidx.compose.animation.core.tween(220)) +
-                            androidx.compose.animation.slideInHorizontally(
-                                androidx.compose.animation.core.tween(220)) { it / 12 })
+                        androidx.compose.animation.fadeIn(
+                            androidx.compose.animation.core.tween(140))
                             .togetherWith(androidx.compose.animation.fadeOut(
-                                androidx.compose.animation.core.tween(160)))
+                                androidx.compose.animation.core.tween(90)))
                     }) { t ->
                     when (t) {
-                        Tab.Home -> HomeScreen(d, ::update, { navigate(it) }, { tab = it })
-                        Tab.Create -> CreateScreen(d, ::update, { navigate(it) }, { tab = it }, ::toast)
-                        Tab.Calendar -> CalendarProScreen(d, ::update, { navigate(it) }, ::toast)
-                        Tab.Assets -> AssetsScreen(d, ::update, ::toast)
-                        Tab.Workspace -> WorkspaceScreen(d, ::update, { navigate(it) }, ::toast, updateStatus) { checkUpdates(manual = true) }
+                        Tab.Home -> HomeScreen(d, update, navigate, goTab)
+                        Tab.Create -> CreateScreen(d, update, navigate, goTab, toast)
+                        Tab.Calendar -> CalendarProScreen(d, update, navigate, toast)
+                        Tab.Assets -> AssetsScreen(d, update, toast)
+                        Tab.Workspace -> WorkspaceScreen(d, update, navigate, toast, updateStatus) { checkUpdates(manual = true) }
                     }
                 }
-                is Sub.Editor -> EditorScreen(d, s.draftId, ::update, { navigate(it) }, { back() }, ::toast)
-                Sub.BlogNew -> BlogNewScreen(d, ::update, { navigate(it) }, ::toast)
-                Sub.Rules -> RulesScreen(d, ::update, { navigate(it) }, { back() })
-                is Sub.TemplateEdit -> TemplateEditScreen(d, s.id, ::update, { subStack = subStack.dropLast(1) }, ::toast)
-                Sub.Templates -> TemplatesScreen(d, ::update, { navigate(it) }, { subStack = subStack.dropLast(1) }, ::toast)
-                Sub.Websites -> WebsitesScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
-                is Sub.WpEdit -> WpEditScreen(d, s.id, ::update, { subStack = subStack.dropLast(1) }, ::toast)
-                Sub.Fashion -> FashionScreen(d, ::update, { back() }, ::toast)
-                is Sub.ImageStudio -> ImageStudioProScreen(d, ::update, { navigate(it) }, { back() }, ::toast, s.mode)
-                Sub.Campaign -> CampaignScreen(d, ::update, { back() }, ::toast)
-                is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, s.prefillMediaUri, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Approvals -> ApprovalsScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
-                Sub.Seo -> SeoToolkitScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.BulkSchedule -> BulkScheduleScreen(d, ::update, { back() }, ::toast)
-                Sub.Trends -> TrendsScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Keywords -> KeywordPlannerScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.LandingPage -> LandingPageScreen(d, ::update, { navigate(it) }, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.UtmLinks -> UtmLinksScreen(d, ::update, { back() }, ::toast)
-                Sub.Competitors -> CompetitorsScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Reports -> ReportsScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Invoices -> InvoicesScreen(d, ::update, { back() }, ::toast)
-                Sub.Analytics -> AnalyticsScreen(d, { back() })
-                Sub.Brands -> BrandsScreen(d, ::update, { back() }, ::toast)
-                Sub.Automation -> AutomationRecipesScreen(d, ::update, { back() }, ::toast)
-                Sub.Hashtag -> HashtagScreen(d, ::update, { back() }, { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Repurpose -> RepurposeScreen(d, ::update, { navigate(it) }, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Hooks -> HooksScreen(d, ::update, { navigate(it) }, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Replies -> RepliesScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.DmScripts -> DmScriptsScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.AdCopy -> AdCopyScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.EmailWriter -> EmailWriterScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.WhatsAppWriter -> WhatsAppWriterScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.PromptLibrary -> PromptLibraryScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.VideoScript -> VideoScriptScreen(d, ::update, { navigate(it) }, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Logs -> LogsScreen({ back() }, ::toast)
-                Sub.BgRemover -> BgRemoverScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
-                Sub.Arena -> ModelArenaScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Voice -> VoiceScreen(d, ::update, { navigate(it) }, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                is Sub.PdfTool -> PdfToolScreen(s.toolId, d, ::update, { navigate(it) }, { back() }, ::toast)
-                is Sub.DocTool -> DocToolScreen(s.toolId, d, ::update, { navigate(it) }, { back() }, ::toast)
-                is Sub.ExtraTool -> ExtraToolScreen(s.toolId, d, ::update, { navigate(it) }, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.CvMaker -> CvMakerScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.CoverLetter -> CoverLetterScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.InterviewPrep -> InterviewPrepScreen(d, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.JobTracker -> JobTrackerScreen(d, ::update, { back() }, ::toast)
-                Sub.LinkedIn -> LinkedInScreen(d, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Resignation -> ResignationScreen(d, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.Salary -> SalaryScreen(d, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.NoticePeriod -> NoticePeriodScreen({ back() }, ::toast)
-                Sub.Experience -> ExperienceScreen({ back() }, ::toast)
-                is Sub.CalcTool -> CalcToolScreen(s.toolId, { back() }, ::toast)
-                Sub.PlagiarismChecker -> PlagiarismCheckerScreen(d, ::update, { back() },
-                    { tab = Tab.Workspace; clearSub() }, ::toast)
-                Sub.UrlShortener -> UrlShortenerScreen(d, ::update, { back() }, ::toast)
-                Sub.CaptionGen -> CaptionGenScreen(d, ::update, { navigate(it) }, { back() }, ::toast) { tab = it; clearSub() }
+                is Sub.Editor -> EditorScreen(d, s.draftId, update, navigate, back, toast)
+                Sub.BlogNew -> BlogNewScreen(d, update, navigate, toast)
+                Sub.Rules -> RulesScreen(d, update, navigate, back)
+                is Sub.TemplateEdit -> TemplateEditScreen(d, s.id, update, back, toast)
+                Sub.Templates -> TemplatesScreen(d, update, navigate, back, toast)
+                Sub.Websites -> WebsitesScreen(d, update, navigate, back, toast)
+                is Sub.WpEdit -> WpEditScreen(d, s.id, update, back, toast)
+                Sub.Fashion -> FashionScreen(d, update, back, toast)
+                is Sub.ImageStudio -> ImageStudioProScreen(d, update, navigate, back, toast, s.mode)
+                Sub.Campaign -> CampaignScreen(d, update, back, toast)
+                is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, s.prefillMediaUri, update, back,
+                    goWorkspace, toast)
+                Sub.Approvals -> ApprovalsScreen(d, update, navigate, back, toast)
+                Sub.Seo -> SeoToolkitScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.BulkSchedule -> BulkScheduleScreen(d, update, back, toast)
+                Sub.Trends -> TrendsScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.Keywords -> KeywordPlannerScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.LandingPage -> LandingPageScreen(d, update, navigate, back,
+                    goWorkspace, toast)
+                Sub.UtmLinks -> UtmLinksScreen(d, update, back, toast)
+                Sub.Competitors -> CompetitorsScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.Reports -> ReportsScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.Invoices -> InvoicesScreen(d, update, back, toast, goWorkspace)
+                Sub.Analytics -> AnalyticsScreen(d, back)
+                Sub.Brands -> BrandsScreen(d, update, back, toast)
+                Sub.Automation -> AutomationRecipesScreen(d, update, back, toast)
+                Sub.Hashtag -> HashtagScreen(d, update, back, goWorkspace, toast)
+                Sub.Repurpose -> RepurposeScreen(d, update, navigate, back,
+                    goWorkspace, toast)
+                Sub.Hooks -> HooksScreen(d, update, navigate, back,
+                    goWorkspace, toast)
+                Sub.Replies -> RepliesScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.DmScripts -> DmScriptsScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.AdCopy -> AdCopyScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.EmailWriter -> EmailWriterScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.WhatsAppWriter -> WhatsAppWriterScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.PromptLibrary -> PromptLibraryScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.VideoScript -> VideoScriptScreen(d, update, navigate, back,
+                    goWorkspace, toast)
+                Sub.Logs -> LogsScreen(back, toast)
+                Sub.BgRemover -> BgRemoverScreen(d, update, navigate, back, toast)
+                Sub.Arena -> ModelArenaScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.Voice -> VoiceScreen(d, update, navigate, back,
+                    goWorkspace, toast)
+                is Sub.PdfTool -> PdfToolScreen(s.toolId, d, update, navigate, back, toast)
+                is Sub.DocTool -> DocToolScreen(s.toolId, d, update, navigate, back, toast, goWorkspace)
+                is Sub.ExtraTool -> ExtraToolScreen(s.toolId, d, update, navigate, back,
+                    goWorkspace, toast)
+                Sub.CvMaker -> CvMakerScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.CoverLetter -> CoverLetterScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.InterviewPrep -> InterviewPrepScreen(d, back,
+                    goWorkspace, toast)
+                Sub.JobTracker -> JobTrackerScreen(d, update, back, toast, goWorkspace)
+                Sub.LinkedIn -> LinkedInScreen(d, back,
+                    goWorkspace, toast)
+                Sub.Resignation -> ResignationScreen(d, back,
+                    goWorkspace, toast)
+                Sub.Salary -> SalaryScreen(d, back,
+                    goWorkspace, toast)
+                Sub.NoticePeriod -> NoticePeriodScreen(back, toast)
+                Sub.Experience -> ExperienceScreen(back, toast)
+                is Sub.CalcTool -> CalcToolScreen(s.toolId, back, toast)
+                Sub.PlagiarismChecker -> PlagiarismCheckerScreen(d, update, back,
+                    goWorkspace, toast)
+                Sub.UrlShortener -> UrlShortenerScreen(d, update, back, toast)
+                Sub.CaptionGen -> CaptionGenScreen(d, update, navigate, back, toast, goTab)
+                is Sub.AiTool -> AiToolScreen(s.toolId, d, update, back, goWorkspace, toast)
+                is Sub.Tool091 -> Tool091Screen(s.toolId, d, update, back, goWorkspace, toast)
             }
         }
     }
     if (showChat) {
         AiChatSheet(d, chatMessages, onClose = { showChat = false },
-            goWorkspace = { showChat = false; tab = Tab.Workspace; clearSub() })
+            goWorkspace = { showChat = false; goWorkspace() })
     }
     updateInfo?.let { info ->
         AlertDialog(
@@ -685,101 +713,112 @@ fun DigitalRoomApp() {
 }
 
 /**
- * Floating pill nav with a sliding accent "bubble": the active pill springs
- * across slots (slight overshoot + stretch in transit), icon/label crossfade.
+ * Floating pill nav with a sliding accent "bubble".
+ *
+ * Smoothness: the animated values are read ONLY inside graphicsLayer
+ * lambdas (draw phase), never in composition. The previous version read
+ * center/width via `by` delegates, so every animation frame recomposed
+ * all five slots and re-measured the bubble (width/height/offset were
+ * layout inputs) — the visible navbar stutter. Now a frame costs one
+ * layer update. The bubble has a FIXED layout size (widest pill) and is
+ * scaled/translated in the layer; label/grey-icon crossfade is driven
+ * continuously by bubble proximity instead of AnimatedVisibility
+ * popping the new label in while the bubble was still travelling.
  */
 @Composable
 fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
     val tabs = Tab.entries
     val activeIndex = tabs.indexOf(tab)
     val density = androidx.compose.ui.platform.LocalDensity.current
-    // Liquid bubble physics: low damping + medium stiffness = overshoot and
-    // jelly settle. animateFloatAsState retargets from current value/velocity,
-    // so rapid tab tapping stays interruptible and smooth.
-    val liquidSpring = androidx.compose.animation.core.spring<Float>(
-        dampingRatio = 0.58f, stiffness = 150f)
+    // Near-critically damped, stiff spring: fast settle with a hint of
+    // overshoot. The old 150-stiffness/0.58-damping spring wobbled for
+    // ~1s, which read as jitter, especially at 120Hz.
+    val liquidSpring = remember {
+        androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 380f)
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
-        .background(Color.White).border(1.dp, Hairline, RoundedCornerShape(36.dp))
+        .background(Card).border(1.dp, Hairline, RoundedCornerShape(36.dp))
         .padding(horizontal = 6.dp, vertical = 6.dp)) {
         val slot = maxWidth / tabs.size
         val slotPx = with(density) { slot.toPx() }
+        val barPx = with(density) { maxWidth.toPx() }
         fun iconOnly(t: Tab) = t == Tab.Home || t == Tab.Workspace
         // Pill width fits icon+label+padding — never clips "Create"/"Calendar".
-        // It may exceed the slot symmetrically; center is clamped inside bar.
         fun pillWidthDp(t: Tab): Float = when (t) {
             Tab.Home, Tab.Workspace -> 52f
             Tab.Create -> 90f
             Tab.Calendar -> 100f
             Tab.Assets -> 86f
         }
-        val barPx = with(density) { maxWidth.toPx() }
+        val maxPillPx = with(density) { 100.dp.toPx() }
         val targetWidthPx = with(density) { pillWidthDp(tab).dp.toPx() }
         val targetCenterPx = ((activeIndex + 0.5f) * slotPx)
             .coerceIn(targetWidthPx / 2f, barPx - targetWidthPx / 2f)
-        val centerPx by androidx.compose.animation.core.animateFloatAsState(
+        val centerState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = targetCenterPx, animationSpec = liquidSpring, label = "bubbleCenter")
-        val baseWidthPx by androidx.compose.animation.core.animateFloatAsState(
+        val widthState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = targetWidthPx, animationSpec = liquidSpring, label = "bubbleWidth")
-        // Liquid stretch: elongate toward travel direction proportional to
-        // remaining distance (velocity proxy), up to ~1.6x; squash height.
-        val travel = kotlin.math.abs(targetCenterPx - centerPx) / slotPx
-        val stretchX = 1f + (travel * 0.45f).coerceAtMost(0.6f)
-        val squashY = 1f / kotlin.math.sqrt(stretchX)
-        val bubbleWidth = with(density) { (baseWidthPx * stretchX).toDp() }
-        val bubbleHeight = (52f * squashY).dp
-        val corner = (26f / stretchX).dp
-        Box(Modifier
-            .offset { androidx.compose.ui.unit.IntOffset(
-                (centerPx - baseWidthPx * stretchX / 2f)
-                    .coerceIn(0f, barPx - baseWidthPx * stretchX).toInt(),
-                ((52.dp.toPx() - bubbleHeight.toPx()) / 2f).toInt()) }
-            .width(bubbleWidth).height(bubbleHeight)
-            .padding(horizontal = 2.dp)
-            .clip(RoundedCornerShape(corner)).background(Accent))
+        // 1 = bubble shows its label (on a tab), 0 = sub-screen open.
+        val labelState = androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (subActive) 0f else 1f,
+            animationSpec = androidx.compose.animation.core.tween(160), label = "bubbleLabel")
+        // Fixed-size bubble; stretch/squash/position applied in draw phase.
+        Box(Modifier.width(100.dp).height(52.dp)
+            .graphicsLayer {
+                val center = centerState.value
+                // Liquid stretch toward travel direction, capped so the
+                // pill never looks rubbery; height squashes to compensate.
+                val travel = kotlin.math.abs(targetCenterPx - center) / slotPx
+                val stretchX = 1f + (travel * 0.28f).coerceAtMost(0.35f)
+                val w = widthState.value * stretchX
+                scaleX = w / maxPillPx
+                scaleY = 1f / kotlin.math.sqrt(stretchX)
+                // Layout box starts at x=0; centre it on the bubble centre,
+                // clamped so the stretched pill stays inside the bar.
+                val clamped = center.coerceIn(w / 2f, barPx - w / 2f)
+                translationX = clamped - maxPillPx / 2f
+            }
+            .clip(RoundedCornerShape(26.dp)).background(Accent))
         Row(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { index, t ->
-                val selected = tab == t && !subActive
-                // Proximity of bubble center to this slot: 1 = bubble here.
                 val slotCenter = (index + 0.5f) * slotPx
-                val proximity = (1f - kotlin.math.abs(centerPx - slotCenter) / slotPx)
-                    .coerceIn(0f, 1f)
                 Box(Modifier.width(slot).height(52.dp) // no clip: pill label may exceed slot
                     .clickable { onSelect(t) }, Alignment.Center) {
-                    if (!selected) {
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft)
-                            .graphicsLayer {
-                                val sc = 1f - proximity * 0.18f
-                                scaleX = sc; scaleY = sc
-                                alpha = 1f - proximity * 0.55f
-                            },
-                            Alignment.Center) {
-                            Icon(t.icon, t.label, tint = Ink,
-                                modifier = Modifier.size(20.dp))
-                        }
+                    // Unselected grey-circle icon, fading/shrinking as the
+                    // bubble arrives (draw phase only).
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft)
+                        .graphicsLayer {
+                            val proximity = (1f - kotlin.math.abs(centerState.value - slotCenter) / slotPx)
+                                .coerceIn(0f, 1f)
+                            val shown = 1f - proximity * labelState.value
+                            alpha = shown
+                            val sc = 0.82f + shown * 0.18f
+                            scaleX = sc; scaleY = sc
+                        },
+                        Alignment.Center) {
+                        Icon(t.icon, t.label, tint = Ink,
+                            modifier = Modifier.size(20.dp))
                     }
-                    androidx.compose.animation.AnimatedVisibility(selected,
-                        enter = androidx.compose.animation.fadeIn(
-                            androidx.compose.animation.core.spring(
-                                dampingRatio = 0.58f, stiffness = 150f)) +
-                            androidx.compose.animation.scaleIn(initialScale = 0.6f,
-                                animationSpec = androidx.compose.animation.core.spring(
-                                    dampingRatio = 0.55f, stiffness = 160f)),
-                        exit = androidx.compose.animation.fadeOut() +
-                            androidx.compose.animation.scaleOut(targetScale = 0.6f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                                .graphicsLayer {
-                                    alpha = 0.35f + proximity * 0.65f
-                                    val sc = 0.85f + proximity * 0.15f
-                                    scaleX = sc; scaleY = sc
-                                }) {
-                            Icon(t.icon, t.label, tint = OnAccent,
-                                modifier = Modifier.size(20.dp))
-                            if (!iconOnly(t)) {
-                                Spacer(Modifier.width(5.dp))
-                                Text(t.label, color = OnAccent, fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
+                    // Selected white icon+label, fading/growing in with the
+                    // bubble. Decorative duplicate for semantics (the grey
+                    // icon above already carries the label).
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                            .clearAndSetSemantics { }
+                            .graphicsLayer {
+                                val proximity = (1f - kotlin.math.abs(centerState.value - slotCenter) / slotPx)
+                                    .coerceIn(0f, 1f)
+                                val shown = proximity * labelState.value
+                                alpha = shown
+                                val sc = 0.85f + shown * 0.15f
+                                scaleX = sc; scaleY = sc
+                            }) {
+                        Icon(t.icon, null, tint = OnAccent,
+                            modifier = Modifier.size(20.dp))
+                        if (!iconOnly(t)) {
+                            Spacer(Modifier.width(5.dp))
+                            Text(t.label, color = OnAccent, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -835,7 +874,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             busy = false
         }
     }
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = Color.White,
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Card,
         contentColor = Ink, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)
             .padding(horizontal = 20.dp).navigationBarsPadding()) {
@@ -884,7 +923,8 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                 }
                 LazyColumn(state = listState, modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(messages) { m ->
+                    itemsIndexed(messages, key = { i, _ -> i },
+                        contentType = { _, m -> if (m.fromUser) "chat-user" else "chat-ai" }) { _, m ->
                         Row(Modifier.fillMaxWidth(),
                             horizontalArrangement = if (m.fromUser) Arrangement.End else Arrangement.Start) {
                             Box(Modifier.fillMaxWidth(0.85f)
@@ -959,7 +999,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
 
 /** White/black minimal heart: outline grey = not favourited, filled black = favourited. */
 @Composable fun FavouriteHeartButton(action: FavouriteToolAction) {
-    val scale by androidx.compose.animation.core.animateFloatAsState(
+    val scaleState = androidx.compose.animation.core.animateFloatAsState(
         if (action.isFavourite) 1.12f else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
         label = "favouriteHeart")
@@ -972,7 +1012,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             if (action.isFavourite) "Remove ${action.tool.title} from favourites"
             else "Favourite this tool",
             tint = if (action.isFavourite) Ink else Muted,
-            modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+            modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value })
     }
 }
 
@@ -985,12 +1025,12 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
 @Composable fun PillButton(text: String, modifier: Modifier = Modifier, dark: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(
+    val scaleState = androidx.compose.animation.core.animateFloatAsState(
         if (pressed) 0.96f else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "buttonPress")
     Button(onClick = onClick, interactionSource = interaction,
-        modifier = modifier.height(56.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+        modifier = modifier.height(56.dp).graphicsLayer { scaleX = scaleState.value; scaleY = scaleState.value },
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (dark) Accent else Soft,
@@ -1018,19 +1058,17 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
 /** onBlack=true: charcoal card + white text for the black Home / black sheets. */
 @Composable fun MenuRow(icon: ImageVector, title: String, subtitle: String, trailing: String? = null,
                      onBlack: Boolean = false, onClick: () -> Unit) {
-    val fg = Ink
-    val sub = Muted
     val circleBg = if (onBlack) CharcoalSoft else Soft
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
         .background(if (onBlack) Charcoal else Card)
         .clickable { onClick() }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp).clip(CircleShape).background(circleBg), Alignment.Center) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(21.dp)) }
+            Icon(icon, null, tint = Ink, modifier = Modifier.size(21.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = fg)
-            Text(subtitle, color = sub, fontSize = 13.sp, lineHeight = 17.sp)
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
+            Text(subtitle, color = Muted, fontSize = 13.sp, lineHeight = 17.sp)
         }
         if (trailing != null) {
             Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
@@ -1040,7 +1078,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             Spacer(Modifier.width(8.dp))
         }
         Box(Modifier.size(32.dp).clip(CircleShape).background(circleBg), Alignment.Center) {
-            Icon(Icons.Filled.ChevronRight, null, tint = fg, modifier = Modifier.size(18.dp)) }
+            Icon(Icons.Filled.ChevronRight, null, tint = Ink, modifier = Modifier.size(18.dp)) }
     }
     Spacer(Modifier.height(10.dp))
 }
@@ -1074,12 +1112,9 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
 
 // ---------- Home ----------
 /** Bento stat card alternating charcoal / white in both themes (reference). */
-@Composable fun StatCard(modifier: Modifier, darkCard: Boolean, icon: ImageVector,
+@Composable fun StatCard(modifier: Modifier, icon: ImageVector,
                        value: String, label: String, pill: String, onClick: () -> Unit) {
-    val bg = Card
-    val fg = Ink
-    val sub = Muted
-    Column(modifier.height(136.dp).clip(RoundedCornerShape(28.dp)).background(bg)
+    Column(modifier.height(136.dp).clip(RoundedCornerShape(28.dp)).background(Card)
         .border(1.dp, Hairline, RoundedCornerShape(28.dp))
         .clickable { onClick() }.padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1094,25 +1129,22 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
         }
         Spacer(Modifier.weight(1f))
         Text(value, fontSize = 34.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.8).sp, color = fg)
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = sub)
+            letterSpacing = (-0.8).sp, color = Ink)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Muted)
     }
 }
 
-/** Compact square tile for Home Tools/Modules grids (charcoal on black). */
+/**
+ * Compact square tile for Home/Create grids.
+ * No entrance animation: the old per-tile AnimatedVisibility+LaunchedEffect
+ * re-ran for every tile as lazy rows recycled into view (recomposition +
+ * layout churn while scrolling = tools-list jitter) and changed row
+ * heights during scroll restore, making the list jump on back.
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable fun HomeTile(modifier: Modifier, icon: ImageVector, label: String,
                        onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    // Modifier (Row weight / fillMaxWidth) MUST go on AnimatedVisibility —
-    // applying it to the inner Column breaks equal-width tile columns.
-    androidx.compose.animation.AnimatedVisibility(shown, modifier = modifier,
-        enter = androidx.compose.animation.fadeIn(
-            androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 220f)) +
-            androidx.compose.animation.slideInVertically(
-                androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 220f)) { it / 3 }) {
-    Column(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(22.dp)).background(Card)
+    Column(modifier.height(112.dp).clip(RoundedCornerShape(22.dp)).background(Card)
         .border(1.dp, Hairline, RoundedCornerShape(22.dp))
         .combinedClickable(onClick = onClick, onLongClick = onLongClick)
         .padding(horizontal = 6.dp, vertical = 12.dp),
@@ -1125,18 +1157,34 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
             color = Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
-    }
 }
 
-@Composable fun TileGrid(tiles: List<Triple<ImageVector, String, () -> Unit>>) {
-    tiles.chunked(4).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            row.forEach { (icon, label, action) ->
-                HomeTile(Modifier.weight(1f), icon, label, onClick = action)
+/**
+ * One row of up to 4 tool tiles = ONE lazy item. Home/Create previously
+ * put every tile of a section/category inside a single LazyColumn item,
+ * so nothing virtualised: the whole catalogue composed/measured/drew as
+ * one giant item while scrolling. Rows keyed by tool ids let the lazy
+ * list recycle and keep the scroll anchor stable across back navigation.
+ */
+@Composable fun ToolTileRow(row: List<ToolDef>, pinned: Set<String> = emptySet(),
+                          onLongClick: ((ToolDef) -> Unit)? = null,
+                          onTool: (ToolDef) -> Unit) {
+    Row(Modifier.padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        row.forEach { t ->
+            Box(Modifier.weight(1f)) {
+                HomeTile(Modifier.fillMaxWidth(), t.icon, t.title,
+                    onLongClick = onLongClick?.let { cb -> { cb(t) } }) { onTool(t) }
+                if (t.id in pinned) Box(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        .size(20.dp).clip(CircleShape).background(Accent),
+                    Alignment.Center) {
+                    Icon(Icons.Filled.Favorite, "Favourite",
+                        tint = OnAccent, modifier = Modifier.size(12.dp))
+                }
             }
-            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
-        Spacer(Modifier.height(10.dp))
+        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 
@@ -1150,9 +1198,32 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
     // Real counts only — bars are drafts / approvals / scheduled / assets / brands.
     val bars = listOf(d.drafts.size, pending, scheduled, d.assets.size, d.brands.size)
     val barMax = (bars.maxOrNull() ?: 0).coerceAtLeast(1)
+    val favRows = remember(d.pinnedTools) { favouriteTools(d.pinnedTools).chunked(4) }
+    val openTool: (ToolDef) -> Unit = remember(go, goTab) {
+        { t -> t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) } }
+    }
+    val moduleRows = remember {
+        listOf(
+            ToolDef("module-calendar", "Calendar", Icons.Filled.DateRange, "Modules", "", tab = Tab.Calendar),
+            ToolDef("module-approvals", "Approvals", Icons.Filled.CheckCircle, "Modules", "", Sub.Approvals),
+            ToolDef("module-assets", "Assets", Icons.Filled.PhotoLibrary, "Modules", "", tab = Tab.Assets),
+            ToolDef("module-websites", "Websites", Icons.Filled.Language, "Modules", "", Sub.Websites),
+            ToolDef("module-brands", "Brands", Icons.Filled.Business, "Modules", "", Sub.Brands),
+            ToolDef("module-rules", "Rules", Icons.Filled.Rule, "Modules", "", Sub.Rules),
+            ToolDef("module-templates", "Templates", Icons.Filled.Article, "Modules", "", Sub.Templates),
+            ToolDef("module-automation", "Automation", Icons.Filled.AutoMode, "Modules", "", Sub.Automation),
+            ToolDef("module-seo", "SEO", Icons.Filled.TrendingUp, "Modules", "", Sub.Seo),
+            ToolDef("module-analytics", "Analytics", Icons.Filled.BarChart, "Modules", "", Sub.Analytics),
+            ToolDef("module-workspace", "Workspace", Icons.Filled.Person, "Modules", "", tab = Tab.Workspace),
+            ToolDef("module-create", "Create", Icons.Filled.AddCircle, "Modules", "", tab = Tab.Create)
+        ).chunked(4)
+    }
+    // Granular keyed items (was: ONE giant item for the whole screen, so
+    // nothing virtualised and the restored offset pointed into a single
+    // item whose height changed with favourites/pending -> scroll jumps).
     LazyColumn(state = rememberRestoredLazyListState("tab-home"),
-        modifier = Modifier.fillMaxSize().background(Paper).padding(horizontal = 20.dp)) {
-        item {
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        item(key = "home-header", contentType = "header") {
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.foundation.Image(
@@ -1182,17 +1253,17 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
                             Text("Scheduled posts", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.85f))
+                                color = OnAccent.copy(alpha = 0.85f))
                             Text("$scheduled", fontSize = 56.sp, fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-1.5).sp, lineHeight = 60.sp, color = Color.White)
+                                letterSpacing = (-1.5).sp, lineHeight = 60.sp, color = OnAccent)
                         }
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), Alignment.Center) {
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(OnAccent), Alignment.Center) {
                             Icon(Icons.Filled.ArrowOutward, "Open calendar", tint = Accent,
                                 modifier = Modifier.size(19.dp)) }
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(OnAccent)
                             .padding(horizontal = 12.dp, vertical = 7.dp)) {
                             Text("${d.publishingMode} mode", fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold, color = Accent) }
@@ -1204,7 +1275,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                                 val h = if (bars.all { it == 0 }) 14 + i * 6
                                         else 12 + 28 * v / barMax
                                 Box(Modifier.width(8.dp).height(h.dp)
-                                    .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.9f)))
+                                    .clip(RoundedCornerShape(50)).background(OnAccent.copy(alpha = 0.9f)))
                             }
                         }
                     }
@@ -1217,25 +1288,22 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
             // Favourite tools near the top of Home: ONLY tools the user
             // favourited (heart inside a tool / long-press in Create).
             SectionLabel("Favourite tools")
-            val favTools = favouriteTools(d.pinnedTools)
-            if (favTools.isEmpty()) {
+        }
+        if (favRows.isEmpty()) {
+            item(key = "home-fav-empty", contentType = "empty") {
                 EmptyStateGraphic(ArtKind.Favourites, "No favourite tools yet",
                     "Open a tool and tap the heart at the top — it will live here for one-tap access.",
                     actionLabel = "Browse tools") { goTab(Tab.Create) }
                 Spacer(Modifier.height(10.dp))
-            } else {
-                favTools.chunked(4).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { t ->
-                            HomeTile(Modifier.weight(1f), t.icon, t.title) {
-                                t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) }
-                            }
-                        }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                }
             }
+        } else {
+            items(favRows,
+                key = { row -> "fav-" + row.joinToString("-") { it.id } },
+                contentType = { "tool-row" }) { row ->
+                ToolTileRow(row, onTool = openTool)
+            }
+        }
+        item(key = "home-all-tools", contentType = "banner") {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card)
                 .border(1.dp, Hairline, RoundedCornerShape(22.dp))
                 .clickable { goTab(Tab.Create) }.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -1247,20 +1315,22 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                 Icon(Icons.Filled.ChevronRight, null, tint = Muted)
             }
             Spacer(Modifier.height(16.dp))
+        }
+        item(key = "home-stats", contentType = "stats") {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(Modifier.weight(1f), darkCard = true, icon = Icons.Filled.Edit,
+                StatCard(Modifier.weight(1f), icon = Icons.Filled.Edit,
                     value = "${d.drafts.size}", label = "Drafts",
                     pill = "${d.rules.count { it.enabled }} rules on") { go(Sub.Editor(null)) }
-                StatCard(Modifier.weight(1f), darkCard = false, icon = Icons.Filled.CheckCircle,
+                StatCard(Modifier.weight(1f), icon = Icons.Filled.CheckCircle,
                     value = "$pending", label = "Approvals waiting",
                     pill = if (pending > 0) "needs you" else "all clear") { go(Sub.Approvals) }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(Modifier.weight(1f), darkCard = false, icon = Icons.Filled.DateRange,
+                StatCard(Modifier.weight(1f), icon = Icons.Filled.DateRange,
                     value = "$scheduled", label = "Scheduled posts",
                     pill = d.publishingMode) { goTab(Tab.Calendar) }
-                StatCard(Modifier.weight(1f), darkCard = true, icon = Icons.Filled.PhotoLibrary,
+                StatCard(Modifier.weight(1f), icon = Icons.Filled.PhotoLibrary,
                     value = "${d.assets.size}", label = "Assets",
                     pill = "${d.brands.size} brands") { goTab(Tab.Assets) }
             }
@@ -1277,38 +1347,50 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     Icon(Icons.Filled.ChevronRight, null, tint = OnAccent)
                 }
             }
+        }
+        item(key = "home-modules-label", contentType = "section") {
             SectionLabel("Modules")
-            TileGrid(listOf(
-                Triple(Icons.Filled.DateRange, "Calendar") { goTab(Tab.Calendar) },
-                Triple(Icons.Filled.CheckCircle, "Approvals") { go(Sub.Approvals) },
-                Triple(Icons.Filled.PhotoLibrary, "Assets") { goTab(Tab.Assets) },
-                Triple(Icons.Filled.Language, "Websites") { go(Sub.Websites) },
-                Triple(Icons.Filled.Business, "Brands") { go(Sub.Brands) },
-                Triple(Icons.Filled.Rule, "Rules") { go(Sub.Rules) },
-                Triple(Icons.Filled.Article, "Templates") { go(Sub.Templates) },
-                Triple(Icons.Filled.AutoMode, "Automation") { go(Sub.Automation) },
-                Triple(Icons.Filled.TrendingUp, "SEO") { go(Sub.Seo) },
-                Triple(Icons.Filled.BarChart, "Analytics") { go(Sub.Analytics) },
-                Triple(Icons.Filled.Person, "Workspace") { goTab(Tab.Workspace) },
-                Triple(Icons.Filled.AddCircle, "Create") { goTab(Tab.Create) }
-            ))
+        }
+        items(moduleRows,
+            key = { row -> row.joinToString("-") { it.id } },
+            contentType = { "tool-row" }) { row ->
+            ToolTileRow(row, onTool = openTool)
+        }
+        item(key = "home-bottom", contentType = "spacer") {
             Spacer(Modifier.height(28.dp))
         }
     }
 }
 
 // ---------- Create ----------
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit,
                  goTab: (Tab) -> Unit, toast: (String) -> Unit) {
     var query by rememberRestoredValue("create-query", "")
     // Same favourites list as the heart inside each tool + Home section.
-    val pinned = d.pinnedTools
-    fun togglePin(t: ToolDef) = toggleFavourite(t, update, toast)
+    val pinned = remember(d.pinnedTools) { d.pinnedTools.toSet() }
+    val togglePin: (ToolDef) -> Unit = remember(update, toast) {
+        { t -> toggleFavourite(t, update, toast) }
+    }
+    val openTool: (ToolDef) -> Unit = remember(go, goTab) {
+        { t -> t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) } }
+    }
+    // Filter+group ONCE per query change (was: full registry filter plus a
+    // filter per category inside the LazyColumn content lambda on every
+    // recomposition), pre-chunked into tile rows.
+    val grouped = remember(query) {
+        val visible = if (query.isBlank()) ToolRegistry else ToolRegistry.filter { t ->
+            t.title.contains(query, true) || t.keywords.contains(query, true) ||
+                t.category.contains(query, true)
+        }
+        TOOL_CATEGORIES.mapNotNull { cat ->
+            val tools = visible.filter { it.category == cat }
+            if (tools.isEmpty()) null else cat to tools.chunked(4)
+        }
+    }
     Screen("Create") {
         LazyColumn(state = rememberRestoredLazyListState("tab-create")) {
-            item {
+            item(key = "create-header", contentType = "header") {
                 Text("What are we making today?", fontSize = 24.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp, color = Ink)
                 Spacer(Modifier.height(14.dp))
@@ -1316,46 +1398,29 @@ fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -
                 Text("Long-press a tile to favourite it on Home — or tap the heart inside a tool.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
-            val visible = ToolRegistry.filter { t ->
-                query.isBlank() || t.title.contains(query, true) ||
-                    t.keywords.contains(query, true) || t.category.contains(query, true)
-            }
-            if (visible.isEmpty()) item {
+            if (grouped.isEmpty()) item(key = "create-empty", contentType = "empty") {
                 Spacer(Modifier.height(20.dp))
                 EmptyStateGraphic(ArtKind.Search, "No tool matches \"$query\"",
                     "Try a shorter word — like \"caption\", \"invoice\" or \"cv\" — or clear the search to see every tool.",
                     actionLabel = "Clear search") { query = "" }
             }
-            TOOL_CATEGORIES.forEach { cat ->
-                val tools = visible.filter { it.category == cat }
-                if (tools.isNotEmpty()) {
-                    item { CategoryHeader(cat, tools.size) }
-                    item {
-                        tools.chunked(4).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                row.forEach { t ->
-                                    Box(Modifier.weight(1f)) {
-                                        HomeTile(Modifier.fillMaxWidth(), t.icon, t.title,
-                                            onLongClick = { togglePin(t) }) {
-                                            t.sub?.let { go(it) } ?: t.tab?.let { goTab(it) }
-                                        }
-                                        if (t.id in pinned) Box(
-                                            Modifier.align(Alignment.TopEnd).padding(6.dp)
-                                                .size(20.dp).clip(CircleShape).background(Accent),
-                                            Alignment.Center) {
-                                            Icon(Icons.Filled.Favorite, "Favourite",
-                                                tint = OnAccent, modifier = Modifier.size(12.dp))
-                                        }
-                                    }
-                                }
-                                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                        }
-                    }
+            // One lazy item per tile ROW (was: one item per whole category,
+            // so ~150 tiles composed/measured as a few giant items and
+            // scrolling jittered; keyed rows also anchor scroll restore).
+            grouped.forEach { (cat, rows) ->
+                item(key = "cat-$cat", contentType = "category") {
+                    CategoryHeader(cat, rows.sumOf { it.size })
+                }
+                items(rows,
+                    key = { row -> "row-$cat-" + row.joinToString("-") { it.id } },
+                    contentType = { "tool-row" }) { row ->
+                    ToolTileRow(row, pinned = pinned,
+                        onLongClick = togglePin, onTool = openTool)
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            item(key = "create-bottom", contentType = "spacer") {
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }
@@ -2023,7 +2088,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                     Spacer(Modifier.height(12.dp))
                 }
             }
-            items(d.drafts) { dr ->
+            items(d.drafts, key = { it.id }, contentType = { "draft" }) { dr ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { go(Sub.Editor(dr.id)) }) {
                         Text(dr.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
@@ -2126,7 +2191,7 @@ fun RulesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) ->
                 }
                 SectionLabel("Your rules")
             }
-            items(d.rules) { r ->
+            items(d.rules, key = { it.id }, contentType = { "rule" }) { r ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -2168,7 +2233,7 @@ fun TemplatesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
         LazyColumn(state = rememberRestoredLazyListState("templates"), modifier = Modifier.weight(1f)) {
-            items(d.templates) { t ->
+            items(d.templates, key = { it.id }, contentType = { "template" }) { t ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -2253,7 +2318,7 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
             Spacer(Modifier.height(12.dp))
         }
         LazyColumn(state = rememberRestoredLazyListState("websites"), modifier = Modifier.weight(1f)) {
-            items(d.wpSites) { s ->
+            items(d.wpSites, key = { it.id }, contentType = { "website" }) { s ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
@@ -3062,7 +3127,9 @@ fun ApprovalsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             "When a post is ready, it will wait here for your yes before anything publishes.")
         else Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
             .background(Soft).padding(horizontal = 16.dp, vertical = 16.dp)) {
-            LazyColumn(state = rememberRestoredLazyListState("approvals")) { items(pending) { p -> PostRow(d, p, update, go, toast) } }
+            LazyColumn(state = rememberRestoredLazyListState("approvals")) {
+                items(pending, key = { it.id }, contentType = { "post" }) { p -> PostRow(d, p, update, go, toast) }
+            }
         }
     }
 }
@@ -3119,7 +3186,7 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
     }
     Screen("Brands", onBack = back) {
         LazyColumn(state = rememberRestoredLazyListState("brands")) {
-            items(d.brands) { b ->
+            items(d.brands, key = { it.id }, contentType = { "brand" }) { b ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(40.dp).clip(CircleShape)
@@ -3269,7 +3336,7 @@ fun AssetsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (Str
             LazyVerticalGrid(GridCells.Fixed(3), state = rememberRestoredGridState("tab-assets"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(d.assets) { a ->
+                items(d.assets, key = { it.id }, contentType = { "asset" }) { a ->
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Soft)) {
                         AsyncImage(a.uri, a.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         IconButton(onClick = { update { it.copy(assets = it.assets.filter { x -> x.id != a.id }) } },
@@ -3298,11 +3365,18 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
     var platform by remember { mutableStateOf("Instagram") }
     var tone by remember { mutableStateOf("Fun") }
     var includeHashtags by remember { mutableStateOf(true) }
-    var results by remember { mutableStateOf<List<String>>(emptyList()) }
+    var results by rememberRestoredValue("caption-results", emptyList<String>())
     var busy by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf("General") }
-    var bankQuery by remember { mutableStateOf("") }
-    var bankCategory by remember { mutableStateOf("All") }
+    var bankQuery by rememberRestoredValue("caption-bank-query", "")
+    var bankCategory by rememberRestoredValue("caption-bank-category", "All")
+    val bank = remember(d.savedCaptions, bankQuery, bankCategory) {
+        filterCaptions(d.savedCaptions, bankQuery, bankCategory)
+    }
+    val bankCategories = remember(d.savedCaptions) {
+        listOf("All", "Favorites") +
+            d.savedCaptions.map { it.category }.filter { it.isNotBlank() }.distinct()
+    }
     val provider = d.defaultTextProvider
     val hasKey = !d.apiKeys[provider].isNullOrBlank()
     val hasModel = !d.selectedModels[provider].isNullOrBlank()
@@ -3382,7 +3456,7 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                 }
                 if (results.isNotEmpty()) SectionLabel("Captions — copying saves automatically")
             }
-            items(results) { cap ->
+            itemsIndexed(results, key = { i, _ -> i }, contentType = { _, _ -> "caption-result" }) { _, cap ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(cap, fontSize = 14.sp, color = Ink)
                     Spacer(Modifier.height(10.dp))
@@ -3404,13 +3478,10 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (listOf("All", "Favorites") +
-                        d.savedCaptions.map { it.category }.filter { it.isNotBlank() }.distinct())
-                        .forEach { c -> Chip(c, bankCategory == c) { bankCategory = c } }
+                    bankCategories.forEach { c -> Chip(c, bankCategory == c) { bankCategory = c } }
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            val bank = filterCaptions(d.savedCaptions, bankQuery, bankCategory)
             if (bank.isEmpty()) {
                 item {
                     Text(if (d.savedCaptions.isEmpty())
@@ -3419,7 +3490,7 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                         color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
-            items(bank) { cap ->
+            items(bank, key = { it.id }, contentType = { "caption" }) { cap ->
                 fun bumpUse() = update { it.copy(savedCaptions = it.savedCaptions.map { x ->
                     if (x.id == cap.id) x.copy(useCount = x.useCount + 1) else x }) }
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -3465,9 +3536,15 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
     var caption by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var variations by remember { mutableStateOf<List<List<String>>>(emptyList()) }
+    var variations by rememberRestoredValue("hashtag-variations", emptyList<List<String>>())
     var bankName by remember { mutableStateOf("") }
-    var bankQuery by remember { mutableStateOf("") }
+    var bankQuery by rememberRestoredValue("hashtag-bank-query", "")
+    val bankSets = remember(d.hashtagSets, bankQuery) {
+        d.hashtagSets.filter { set ->
+            bankQuery.isBlank() || set.name.contains(bankQuery, true) ||
+                set.tags.any { it.contains(bankQuery, true) }
+        }
+    }
     val provider = d.defaultTextProvider
     val model = d.selectedModels[provider] ?: ""
     val hasKey = !d.apiKeys[provider].isNullOrBlank()
@@ -3535,7 +3612,8 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
                 }
                 if (variations.isNotEmpty()) SectionLabel("Pick one variation")
             }
-            items(variations.withIndex().toList()) { (i, tags) ->
+            itemsIndexed(variations, key = { i, _ -> i },
+                contentType = { _, _ -> "hashtag-variation" }) { i, tags ->
                 val line = tags.joinToString(" ")
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3577,10 +3655,7 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
                     "No saved sets yet. Generate above and tap Save to Hashtag Bank — reuse your best sets anytime.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             }
-            items(d.hashtagSets.filter { set ->
-                bankQuery.isBlank() || set.name.contains(bankQuery, true) ||
-                    set.tags.any { it.contains(bankQuery, true) }
-            }) { set ->
+            items(bankSets, key = { it.id }, contentType = { "hashtag-set" }) { set ->
                 val line = set.tags.joinToString(" ")
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(set.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
@@ -3612,8 +3687,10 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
 @Composable
 fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit,
                     updateStatus: String? = null, onCheckUpdate: () -> Unit = {}) {
-    val providers = listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode", "TokenRouter", "FASHN AI", "Replicate")
-    var expandedProvider by remember { mutableStateOf<String?>(null) }
+    val providers = remember {
+        listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode", "TokenRouter", "FASHN AI", "Replicate")
+    }
+    var expandedProvider by rememberRestoredValue<String?>("workspace-expanded-provider", null)
     val context = LocalContext.current
     var pendingImport by remember { mutableStateOf<AppData?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -3642,7 +3719,6 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
         }
     }
     val workspaceListState = rememberRestoredLazyListState("tab-workspace")
-    val workspaceScope = rememberCoroutineScope()
     Screen("Workspace") {
         LazyColumn(state = workspaceListState) {
             item {
@@ -3650,6 +3726,15 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 SocialAccountsSection(d, update, toast)
                 SectionLabel("Settings")
                 MenuRow(Icons.Filled.Language, "Website", "WordPress sites for publishing") { go(Sub.Websites) }
+                SectionLabel("Appearance")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    THEME_MODES.forEach { m ->
+                        Chip(m, d.themeMode == m) {
+                            update { it.copy(themeMode = m, themeMigrated = true) } }
+                    }
+                }
+                Text("Light, Dark, or follow your phone (System). Applies everywhere instantly.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 SectionLabel("Publishing mode")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Manual", "Approval", "Automatic").forEach { m ->
@@ -3671,21 +3756,14 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 Text("Tap a provider to open it. Paste a key → Save key → pick a model; it closes by itself.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
             }
-            items(providers, key = { it }) { p ->
+            items(providers, key = { it }, contentType = { "provider" }) { p ->
                 ProviderCard(p, d, update, toast,
                     expanded = expandedProvider == p,
                     onToggle = { expandedProvider = if (expandedProvider == p) null else p },
-                    onCollapse = {
-                        // Preserve scroll position: collapsing must not jump
-                        // the page (previously scrolled to bottom on save).
-                        val idx = workspaceListState.firstVisibleItemIndex
-                        val off = workspaceListState.firstVisibleItemScrollOffset
-                        if (expandedProvider == p) expandedProvider = null
-                        workspaceScope.launch {
-                            kotlinx.coroutines.delay(60)
-                            workspaceListState.scrollToItem(idx, off)
-                        }
-                    })
+                    // Keyed items anchor the scroll position while the
+                    // card collapses; the old delay(60)+scrollToItem hack
+                    // fought the collapse animation and jumped.
+                    onCollapse = { if (expandedProvider == p) expandedProvider = null })
             }
             item {
                 Text("Keys are stored only on this phone in this build (app-private storage), are sent only to the provider's official API, and are never shown again in full or logged. Before public release they move to encrypted storage + your backend vault. Never share a key in chat.",

@@ -114,6 +114,11 @@ fun downloadBgModel(context: Context, model: BgModel, onProgress: (Float) -> Uni
                     val n = input.read(buf)
                     if (n < 0) break
                     output.write(buf, 0, n); done += n
+                    // Models come from a mutable branch URL; a wrong/huge
+                    // response must not fill the phone's storage.
+                    if (done > model.sizeBytes * 6 / 5 + 1024 * 1024)
+                        throw IllegalStateException(
+                            "Download stopped: file is larger than expected for ${model.name}.")
                     onProgress((done.toFloat() / total).coerceIn(0f, 1f))
                 }
             }
@@ -337,9 +342,9 @@ private fun ModelCard(
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.White)
+            .background(Card)
             .border(if (selected) 2.dp else 1.dp,
-                if (selected) Ink else Color(0xFFE5E7EB), RoundedCornerShape(20.dp))
+                if (selected) Ink else Hairline, RoundedCornerShape(20.dp))
             .clickable(enabled = downloaded && !downloading) { onClick() }
             .padding(16.dp)
     ) {
@@ -348,13 +353,13 @@ private fun ModelCard(
             Spacer(Modifier.width(8.dp))
             Text(tag, color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(Color(0xFFF3F4F6))
+                    .background(Soft)
                     .padding(horizontal = 8.dp, vertical = 4.dp))
             Spacer(Modifier.weight(1f))
             if (selected) {
                 Box(Modifier.size(24.dp).clip(CircleShape).background(Ink),
                     contentAlignment = Alignment.Center) {
-                    Text("✓", color = Color.White, fontSize = 14.sp,
+                    Text("✓", color = OnAccent, fontSize = 14.sp,
                         fontWeight = FontWeight.Bold)
                 }
             }
@@ -370,7 +375,7 @@ private fun ModelCard(
         if (downloading) {
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(progress = { progress }, color = Ink,
-                trackColor = Color(0xFFF3F4F6), modifier = Modifier.fillMaxWidth())
+                trackColor = Soft, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
             Text("Downloading… ${(progress * 100).toInt()}% — keep the app open.",
                 color = Muted, fontSize = 12.sp)

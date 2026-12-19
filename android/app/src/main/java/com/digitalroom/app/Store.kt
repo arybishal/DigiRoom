@@ -1,13 +1,22 @@
 package com.digitalroom.app
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 val Context.dataStore by preferencesDataStore(name = "digitalroom")
 
@@ -282,6 +291,7 @@ data class AppData(
     val apiKeys: Map<String, String> = emptyMap(),
     val publishingMode: String = "Approval", // Manual | Approval | Automatic
     val themeMode: String = "System", // Light | Dark | System
+    val themeMigrated: Boolean = false, // v0.9.1 theme migration done
     val selectedModels: Map<String, String> = emptyMap(), // provider -> model name
     val defaultTextProvider: String = "Google Gemini", // Gemini | OpenAI | Groq | OpenRouter | OpenCode
     val blogTemplateEnabled: Boolean = true,
@@ -342,14 +352,96 @@ data class AppData(
 
 object Store {
     private val KEY = stringPreferencesKey("app_data_json")
+    // Unreadable ciphertext is parked here (never overwritten) instead of
+    // being silently destroyed by the next save; see load().
+    private val UNREADABLE_KEY = stringPreferencesKey("app_data_json_unreadable")
+
+    // ---- Encryption at rest (v0.9.1 security audit) ----
+    // AppData holds spendable secrets (AI API keys, WordPress application
+    // passwords, social tokens). It used to sit in DataStore as plain JSON,
+    // readable via device backup / forensic extraction. Now the whole JSON
+    // blob is AES-256-GCM encrypted with a non-exportable AndroidKeyStore
+    // key; DataStore only ever holds "enc:v1:<base64 iv+ciphertext>".
+    // Legacy plain JSON (pre-v0.9.1 installs) is decoded as-is and rewritten
+    // encrypted on first load, so no user keys are lost in migration.
+    // The Keystore key never leaves the device and is excluded from backup
+    // (res/xml/backup_rules.xml), so the user-facing backup export remains
+    // the way to move data to a new phone.
+    internal const val ENC_PREFIX = "enc:v1:"
+    private const val KEY_ALIAS = "digiroom_app_data_v1"
+
+    private fun keystoreKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(KeyGenParameterSpec.Builder(KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            // We supply a fresh SecureRandom 96-bit IV per save (stored with
+            // the ciphertext). AndroidKeyStore rejects caller-provided GCM
+            // IVs when randomized encryption is required, so it must be off.
+            .setRandomizedEncryptionRequired(false)
+            .build())
+        return gen.generateKey()
+    }
+
+    /** Pure AES-GCM wrap (unit-tested); format: enc:v1: + base64(iv || ct). */
+    internal fun encryptWithKey(key: SecretKey, plain: String): String {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+        val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return ENC_PREFIX + Base64.getEncoder().encodeToString(iv + ct)
+    }
+
+    internal fun decryptWithKey(key: SecretKey, stored: String): String {
+        require(stored.startsWith(ENC_PREFIX)) { "not encrypted app data" }
+        val raw = Base64.getDecoder().decode(stored.removePrefix(ENC_PREFIX))
+        require(raw.size > 12) { "truncated encrypted app data" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        return String(cipher.doFinal(raw.copyOfRange(12, raw.size)), Charsets.UTF_8)
+    }
+
+    private fun encrypt(plain: String): String = encryptWithKey(keystoreKey(), plain)
+    private fun decrypt(stored: String): String = decryptWithKey(keystoreKey(), stored)
 
     suspend fun load(context: Context): AppData {
         val raw = context.dataStore.data.first()[KEY] ?: return AppData()
-        return try { decode(JSONObject(raw)) } catch (e: Exception) { AppData() }
+        if (!raw.startsWith(ENC_PREFIX)) {
+            // Legacy plain JSON: decode, then migrate to encrypted in place.
+            // The edit re-checks the current value so a concurrent save from
+            // a worker is never clobbered by the migration rewrite.
+            val data = try { decode(JSONObject(raw)) } catch (e: Exception) { return AppData() }
+            try {
+                context.dataStore.edit { prefs ->
+                    if (prefs[KEY] == raw) prefs[KEY] = encrypt(raw)
+                }
+            } catch (_: Exception) { /* next load/save retries; data still readable */ }
+            return data
+        }
+        return try {
+            decode(JSONObject(decrypt(raw)))
+        } catch (e: Exception) {
+            // Key lost/invalidated (e.g. restored ciphertext without its
+            // Keystore key). Park the blob untouched for possible manual
+            // recovery rather than letting the next save overwrite it, and
+            // start fresh so the app stays usable (backup import restores).
+            try {
+                context.dataStore.edit { prefs ->
+                    if (prefs[UNREADABLE_KEY] == null) prefs[UNREADABLE_KEY] = raw
+                    if (prefs[KEY] == raw) prefs.remove(KEY)
+                }
+            } catch (_: Exception) {}
+            AppData()
+        }
     }
 
     suspend fun save(context: Context, data: AppData) {
-        context.dataStore.edit { it[KEY] = encode(data).toString() }
+        val stored = encrypt(encode(data).toString())
+        context.dataStore.edit { it[KEY] = stored }
     }
 
     fun encode(d: AppData): JSONObject = JSONObject().apply {
@@ -381,6 +473,7 @@ object Store {
         put("apiKeys", JSONObject(d.apiKeys))
         put("publishingMode", d.publishingMode)
         put("themeMode", d.themeMode)
+        put("themeMigrated", d.themeMigrated)
         put("selectedModels", JSONObject(d.selectedModels))
         put("defaultTextProvider", d.defaultTextProvider)
         put("blogTemplateEnabled", d.blogTemplateEnabled)
@@ -537,6 +630,12 @@ object Store {
         JSONObject().apply {
             put("app", "DigitalRoom"); put("type", "backup")
             put("version", version); put("exportedAt", exportedAt); put("schema", 10)
+            // The export is intentionally plain JSON (portable restore), so it
+            // carries every secret in clear text — say so inside the file too,
+            // not only in the export UI warning.
+            put("containsSecrets", true)
+            put("warning", "This backup contains API keys, WordPress passwords " +
+                "and social tokens in plain text. Keep it private.")
             put("data", encode(d))
         }.toString(2)
 
@@ -610,7 +709,10 @@ object Store {
             backendUrl = o.optString("backendUrl"),
             apiKeys = strMap("apiKeys"),
             publishingMode = o.optString("publishingMode", "Approval"),
-            themeMode = o.optString("themeMode", "System"),
+            themeMode = migrateThemeMode(o.optString("themeMode", "System"),
+                o.optBoolean("onboardingDone", true),
+                o.optBoolean("themeMigrated", false)),
+            themeMigrated = true,
             selectedModels = strMap("selectedModels"),
             defaultTextProvider = o.optString("defaultTextProvider", "Google Gemini"),
             blogTemplateEnabled = o.optBoolean("blogTemplateEnabled", true),

@@ -267,7 +267,7 @@ fun ModelArenaScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     }
                 }
             }
-            items(results.size) { i ->
+            items(results.size, key = { it }, contentType = { "ai-result" }) { i ->
                 val r = results[i]
                 Spacer(Modifier.height(14.dp))
                 CardBox(Modifier.fillMaxWidth()) {
@@ -465,7 +465,7 @@ private fun GenerateMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
             }
             if (results.isNotEmpty()) SectionLabel("Results")
         }
-        items(results.size) { i ->
+        items(results.size, key = { it }, contentType = { "ai-result" }) { i ->
             GeneratedImageCard(results[i], "AI image", d, update, go, toast)
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -550,7 +550,7 @@ private fun ThumbnailMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
             }
             if (results.isNotEmpty()) SectionLabel("Thumbnails")
         }
-        items(results.size) { i ->
+        items(results.size, key = { it }, contentType = { "ai-result" }) { i ->
             GeneratedImageCard(results[i], "Thumbnail", d, update, go, toast)
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -1036,7 +1036,7 @@ fun AutomationRecipesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
                 Spacer(Modifier.height(6.dp))
             }
-            items(d.recipes.size) { i ->
+            items(d.recipes.size, key = { d.recipes[it].id }, contentType = { "recipe" }) { i ->
                 val r = d.recipes[i]
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -15,6 +15,42 @@ and approval before anything goes live.
 > `digital-marketing` `content-creation` `wordpress` `social-media`
 > `byok` `gemini` `openai`
 
+## v0.9.1
+
+- **Originality checker** — on-device MiniLM semantic similarity for
+  plagiarism/originality checks (no text leaves the phone for the local pass).
+- **Template fullscreen preview** — every template gallery (invoice, CV,
+  landing, document library, job tracker) opens a fullscreen preview with a
+  demo-data toggle, "Use template", demo autofill and AI fill of the whole
+  document/invoice (your key; Workspace shortcut when no key is set).
+- **Smoothness & size** — keyed lazy lists, deferred heavy work, and R8
+  minify/shrink-resources on release builds for a smaller, faster APK.
+- **AI Tools category** — the old AI Studio tools moved here (same tool ids,
+  favourites kept) plus 15 new tools: Image to Prompt (photo → exact prompt
+  with Midjourney/SD/Flux/DALL-E variants, vision via your default provider),
+  Prompt Writer/Enhancer, Negative Prompt, Script Writer (full YouTube/ad
+  script), AI Series Writer, Character Sheet, Storyboard, Logo Prompt,
+  Thumbnail Prompt, Product Photo Prompt, AI Video Prompt (Runway/Kling/
+  Pika), Voiceover Script, Prompt Translator (Nepali idea → English prompt),
+  System Prompt Builder and Chatbot Persona Builder. Samples in every tool;
+  copy auto-saves, prompt outputs save to the Prompt Library.
+- **Design makers + more tools** — new **Design** category: Meme Generator,
+  Quote Image Maker, Festival Poster (Dashain/Tihar/Eid/Christmas/New Year),
+  Menu Maker, Price List Maker, ID Card Maker and Invitation Maker
+  (wedding/birthday/baby shower/office), each with 10 templates, fullscreen
+  preview + demo autofill, photo/logo upload, manual PNG/PDF download and
+  "Generate with AI". Plus Photo Restoration Prompt (AI Tools), YouTube
+  Chapter Generator, Podcast Notes, Meeting Agenda, Daily Planner with
+  reminder, Water Tracker, Unit Price Compare, Loan vs Rent calculator and
+  Nepali Calendar BS⇄AD converter (BS 2079–2086) with festival countdown.
+- **Bulk Background Remover** — many photos at once with one model +
+  background/shadow/e-commerce preset, queue progress + cancel, per-photo
+  save/share, Save All and ZIP export (MODNet recommended for bulk; BEN2 is
+  slow/heavy per photo).
+- **Theme** — Workspace → Appearance: Light / Dark / System (existing users keep Light, new installs follow System). Dark is a proper near-black theme; documents/templates/PDFs stay paper-white as designed.
+- **Security hardening** — encrypted on-device storage for keys/secrets and
+  the fixes in `docs-v2/SECURITY_AUDIT_V091.md`.
+
 ## Features
 
 - **Dashboard** — brand switcher (multiple brands, isolated), today's queue,
@@ -110,6 +146,20 @@ and approval before anything goes live.
   intensity/softness/offset sliders), or tap **E-commerce mode** for white
   background + soft shadow at 1:1. Export Original/1:1/4:5/9:16, save PNG to
   gallery, share, save to Assets, or send straight to Social Composer.
+- **Plagiarism / Originality Check** — in the Article Writer (check before
+  save/publish, warns above 30%, never hard-blocks) and as a standalone tool
+  (Tools → Content). It compares **only against your own saved drafts &
+  posts on this phone**: exact-phrase (5-word n-gram) similarity with
+  flagged sentences highlighted, plus an optional **semantic paraphrase
+  check** — download the all-MiniLM-L6-v2 quantized ONNX model (~23 MB,
+  Apache-2.0, from Hugging Face `Xenova/all-MiniLM-L6-v2`, pinned revision,
+  SHA-256 verified) in the Plagiarism Checker; it then runs 100% on-device
+  via ONNX Runtime (WordPiece tokenizer + mean-pooled 384-dim embeddings,
+  cosine similarity per sentence), works offline, and can be deleted in
+  Manage Cache. Without the model, checks fall back to exact-phrase only.
+  Neither score searches Google, the web, or a plagiarism database; the
+  optional AI analysis is an opinion about generic/copied-sounding phrasing,
+  not proof.
 - **PDF Tools** — Tools → PDF Tools, fully on-device (PdfBox-Android,
   no upload): PDF Editor hub, Merge, Split (ranges/every page), Extract
   Pages, Delete Pages, Rotate, Reorder, Images to PDF, PDF to Images

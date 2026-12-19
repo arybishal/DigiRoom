@@ -24,8 +24,8 @@ android {
         applicationId = "com.digitalroom.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.9.0"
+        versionCode = 12
+        versionName = "0.9.1"
         // ONNX Runtime ships large native libs; phones only need ARM ABIs
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -41,10 +41,29 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: shrink/obfuscate/optimise. material-icons-extended alone
+            // is thousands of unused icon classes without this. Keep rules
+            // for ONNX/PdfBox/MLKit/WorkManager reflection+JNI live in
+            // proguard-rules.pro. NOTE: verify a release build + smoke
+            // BG Remover (ONNX), a PDF tool, Product Photo (ML Kit) and
+            // automation/expiry workers before publishing.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release")
                             else signingConfigs.getByName("debug")
         }
+        debug {
+            isMinifyEnabled = false
+        }
+    }
+    // No dependency-info blob in the APK (smaller, one less startup parse).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
     lint { checkReleaseBuilds = false; abortOnError = false }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -60,6 +79,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // Not used directly (no collectAsStateWithLifecycle), but pins
+    // lifecycle 2.8.7 for activity-compose/core; removing it
+    // downgrades transitives and breaks the offline build.
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")

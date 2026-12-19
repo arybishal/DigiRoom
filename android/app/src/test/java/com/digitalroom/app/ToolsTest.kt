@@ -142,7 +142,7 @@ class ToolsTest {
         // ids unchanged so favourites survive regrouping.
         assertEquals(listOf("Social Media", "Instagram", "Facebook", "WhatsApp",
             "YouTube", "TikTok", "WordPress", "Content", "Marketing", "Business",
-            "AI Studio", "Job", "Calculators", "Converters", "Developer Tools",
+            "AI Tools", "Design", "Job", "Calculators", "Converters", "Developer Tools",
             "Text Tools", "SEO Tools", "PDF Tools", "Nepal", "Productivity", "Manage"), TOOL_CATEGORIES)
         assertEquals("WhatsApp", toolById("whatsapp")?.category)
         assertEquals("YouTube", toolById("thumbnail")?.category)

@@ -39,9 +39,11 @@ import kotlin.math.roundToInt
 //
 // HONESTY RULES (do not weaken):
 //  * The local check compares ONLY against the user's own saved drafts
-//    and posts on this phone (word n-gram similarity). It does NOT
-//    search Google, the web, or any plagiarism database, and the UI
-//    says so wherever a score is shown.
+//    and posts on this phone: word n-gram similarity always, plus —
+//    when the optional MiniLM model is downloaded (MiniLm.kt) —
+//    on-device semantic (meaning) similarity that also catches
+//    paraphrased reuse. Neither searches Google, the web, or any
+//    plagiarism database, and the UI says so wherever a score is shown.
 //  * The optional AI analysis is the model's opinion about generic /
 //    copied-sounding phrasing. It cannot verify web sources and must
 //    never be presented as proof of plagiarism or originality.
@@ -58,7 +60,12 @@ data class FlaggedSentence(
     val sentence: String,
     val similarityPercent: Int,
     val sourceTitle: String,
-    val sourceKind: String
+    val sourceKind: String,
+    /** Cosine % vs the closest own-content sentence when MiniLM ran, else null. */
+    val semanticPercent: Int? = null,
+    /** True when only the semantic check caught this sentence (reworded copy);
+     *  similarityPercent then holds the cosine %. */
+    val semanticOnly: Boolean = false
 )
 
 data class SourceMatch(val title: String, val kind: String, val similarityPercent: Int)
@@ -70,10 +77,25 @@ data class PlagiarismReport(
     val sentences: List<String>,
     val flagged: List<FlaggedSentence>,
     val matchedSources: List<SourceMatch>,
-    val checkedAt: Long = System.currentTimeMillis()
+    val checkedAt: Long = System.currentTimeMillis(),
+    /**
+     * MiniLM semantic score: % of checked sentences whose meaning closely
+     * matches a sentence in the user's own drafts/posts. Null when the
+     * model is not downloaded (n-gram only) or could not run.
+     */
+    val semanticPercent: Int? = null,
+    val semanticFlaggedCount: Int = 0,
+    /** True when inference caps trimmed very long text / a huge library. */
+    val semanticTruncated: Boolean = false,
+    /** Why the semantic check did not run, when the model is present but failed. */
+    val semanticError: String? = null
 ) {
-    /** Gate rule (#12): warn above 30% local similarity. Never hard-blocks. */
-    val needsWarning: Boolean get() = similarityPercent > PLAGIARISM_WARN_PERCENT
+    /**
+     * Gate rule (#12): warn above 30% local similarity — exact-phrase or
+     * semantic, whichever catches it. Never hard-blocks.
+     */
+    val needsWarning: Boolean get() = similarityPercent > PLAGIARISM_WARN_PERCENT ||
+        (semanticPercent ?: 0) > SEMANTIC_WARN_PERCENT
 }
 
 const val PLAGIARISM_WARN_PERCENT = 30
@@ -169,6 +191,26 @@ fun plagiarismSources(d: AppData, excludeDraftId: String? = null): List<Plagiari
         .map { PlagiarismSource(it.id, it.title.ifBlank { "Untitled draft" }, "Draft", it.title + "\n" + it.body) } +
     d.posts.filter { it.caption.isNotBlank() }
         .map { PlagiarismSource(it.id, it.caption.take(60), "Saved post", it.caption) }
+
+/** Fold a MiniLM semantic result into an n-gram report (pure, unit-tested). */
+fun mergeSemanticResult(report: PlagiarismReport, semantic: SemanticResult): PlagiarismReport {
+    val bySentence = semantic.flagged.associateBy { it.sentence }
+    val merged = report.flagged.map { f ->
+        val sem = bySentence[f.sentence]
+        if (sem == null) f else f.copy(semanticPercent = sem.cosinePercent)
+    } + semantic.flagged
+        .filter { sem -> report.flagged.none { it.sentence == sem.sentence } }
+        .map { sem ->
+            FlaggedSentence(sem.sentence, sem.cosinePercent, sem.sourceTitle,
+                sem.sourceKind, semanticPercent = sem.cosinePercent, semanticOnly = true)
+        }
+    return report.copy(
+        flagged = merged,
+        semanticPercent = semantic.percent,
+        semanticFlaggedCount = semantic.flagged.size,
+        semanticTruncated = semantic.truncated,
+        semanticError = null)
+}
 
 /** Local (no-AI) rewrite guidance shown with every report. */
 fun localRewriteSuggestions(report: PlagiarismReport): List<String> = buildList {
@@ -281,10 +323,32 @@ data class PlagiarismCheckOutcome(
 
 /** Shared check used by the Article Writer and the standalone tool. */
 suspend fun runPlagiarismCheck(
-    d: AppData, text: String, excludeDraftId: String?, includeAi: Boolean
+    d: AppData, text: String, excludeDraftId: String?, includeAi: Boolean,
+    context: android.content.Context? = null
 ): PlagiarismCheckOutcome {
+    // Semantic (MiniLM) runs when the model is downloaded; the Article
+    // Writer call site passes no Context, so fall back to the one the
+    // plagiarism UI registered (it is on screen before any check runs).
+    val ctx = context ?: MiniLmEngine.registeredContext()
     val report = withContext(Dispatchers.Default) {
-        analyzePlagiarism(text, plagiarismSources(d, excludeDraftId))
+        val sources = plagiarismSources(d, excludeDraftId)
+        val base = analyzePlagiarism(text, sources)
+        if (ctx == null || sources.isEmpty() || base.sentences.isEmpty() ||
+            !miniLmDownloaded(ctx)) {
+            base
+        } else {
+            try {
+                val embedder = MiniLmEngine.embedder(ctx)
+                mergeSemanticResult(base, analyzeSemantic(text, sources) { embedder.embed(it) })
+            } catch (e: Exception) {
+                // Honest fallback: exact-phrase score still stands, and the
+                // report says the semantic check could not run.
+                base.copy(semanticError =
+                    "Semantic (MiniLM) check could not run on this device " +
+                        "(${e.message ?: "model error"}) — exact-phrase score only. " +
+                        "You can delete and re-download the model in the Plagiarism Checker.")
+            }
+        }
     }
     if (!includeAi) return PlagiarismCheckOutcome(report, null, null)
     if (!aiReady(d)) return PlagiarismCheckOutcome(report, null,
@@ -319,16 +383,24 @@ suspend fun runAiRewriteFlagged(
 }
 
 fun plagiarismSummaryText(report: PlagiarismReport, ai: AiOriginality?): String = buildString {
-    appendLine("Originality check — ${report.similarityPercent}% local similarity")
+    appendLine("Originality check — ${report.similarityPercent}% exact-phrase similarity" +
+        (report.semanticPercent?.let { ", $it% semantic (meaning) similarity" } ?: ""))
     appendLine("Compared against ${report.sourcesCompared} of your own saved drafts/posts " +
         "(${report.wordCount} words checked). This is NOT a web/Google plagiarism database check.")
+    if (report.semanticPercent != null)
+        appendLine("Semantic score is from the on-device MiniLM model vs your own content " +
+            "(${report.semanticFlaggedCount} sentence(s) closely matching in meaning" +
+            (if (report.semanticTruncated) "; very long text/library was trimmed for speed" else "") + ").")
+    report.semanticError?.let { appendLine(it) }
     if (report.matchedSources.isNotEmpty()) {
         appendLine("Closest matches:")
         report.matchedSources.forEach { appendLine("- ${it.kind}: ${it.title} (${it.similarityPercent}%)") }
     }
     if (report.flagged.isNotEmpty()) {
         appendLine("Flagged sentences:")
-        report.flagged.forEach { appendLine("- (${it.similarityPercent}% vs ${it.sourceKind} “${it.sourceTitle}”) ${it.sentence}") }
+        report.flagged.forEach { appendLine("- (${it.similarityPercent}% " +
+            (if (it.semanticOnly) "semantic meaning match" else "similar") +
+            " vs ${it.sourceKind} “${it.sourceTitle}”) ${it.sentence}") }
     }
     ai?.let {
         appendLine("AI originality opinion: ${it.risk} risk (opinion only, not proof).")
@@ -342,7 +414,12 @@ val HighlightBg = Color(0xFFFFF3C4)
 
 @Composable
 fun PlagiarismHonestyNote() {
-    Text("Local check compares only your own saved drafts & posts on this phone. " +
+    val context = LocalContext.current
+    // Lets the shared engine (incl. the Article Writer, whose call site
+    // has no Context) find the downloaded MiniLM model. See MiniLm.kt.
+    SideEffect { MiniLmEngine.registerContext(context) }
+    Text("Local check compares only your own saved drafts & posts on this phone " +
+        "(exact phrases, plus meaning when the MiniLM model is downloaded). " +
         "It does not search Google, the web, or a plagiarism database. " +
         "AI analysis is an opinion about generic/copied-sounding phrasing — not proof.",
         color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
@@ -363,18 +440,50 @@ fun PlagiarismReportCard(
 ) {
     val clipboard = LocalClipboardManager.current
     val flaggedSet = remember(report) { report.flagged.map { it.sentence }.toSet() }
+    val context = LocalContext.current
+    val miniLmPresent = remember(report) { miniLmDownloaded(context) }
     CardBox(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${report.similarityPercent}%", fontSize = 34.sp,
                     fontWeight = FontWeight.Bold, color = Ink)
-                Text("local similarity vs your drafts/posts", color = Muted, fontSize = 12.sp)
+                Text("exact-phrase similarity vs your drafts/posts",
+                    color = Muted, fontSize = 12.sp)
+            }
+            if (report.semanticPercent != null) {
+                Column(Modifier.weight(1f)) {
+                    Text("${report.semanticPercent}%", fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold, color = Ink)
+                    Text("semantic (meaning) similarity — MiniLM on-device",
+                        color = Muted, fontSize = 12.sp)
+                }
             }
             Chip(when {
-                report.similarityPercent > PLAGIARISM_WARN_PERCENT -> "Needs rewrite"
-                report.similarityPercent > 10 -> "Some overlap"
+                report.needsWarning -> "Needs rewrite"
+                report.similarityPercent > 10 ||
+                    (report.semanticPercent ?: 0) > 10 -> "Some overlap"
                 else -> "Looks original"
-            }, report.similarityPercent > PLAGIARISM_WARN_PERCENT) {}
+            }, report.needsWarning) {}
+        }
+        if (report.semanticPercent == null && report.semanticError == null && !miniLmPresent) {
+            Spacer(Modifier.height(8.dp))
+            Text("Semantic paraphrase check is off — download the MiniLM model " +
+                "($MINILM_SIZE_LABEL) in Tools → Plagiarism Checker to also catch " +
+                "reworded copying of your own content.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        report.semanticError?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        if (report.semanticPercent != null) {
+            Spacer(Modifier.height(8.dp))
+            Text("${report.semanticFlaggedCount} sentence(s) closely match your own " +
+                "content in meaning (MiniLM, on-device, vs your drafts/posts only — " +
+                "not a web database)." +
+                (if (report.semanticTruncated)
+                    " Very long text/library was trimmed for speed." else ""),
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
         Spacer(Modifier.height(8.dp))
         Text("${report.sourcesCompared} saved drafts/posts compared · ${report.wordCount} words · " +
@@ -428,7 +537,11 @@ fun PlagiarismReportCard(
                     .background(HighlightBg).padding(12.dp)) {
                     Column {
                         Text(f.sentence, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
-                        Text("${f.similarityPercent}% similar to ${f.sourceKind}: ${f.sourceTitle}",
+                        Text(if (f.semanticOnly)
+                                "${f.similarityPercent}% meaning match (reworded) with " +
+                                    "${f.sourceKind}: ${f.sourceTitle} — MiniLM on-device"
+                            else "${f.similarityPercent}% similar to ${f.sourceKind}: ${f.sourceTitle}" +
+                                (f.semanticPercent?.let { " · $it% meaning match" } ?: ""),
                             color = Muted, fontSize = 12.sp)
                     }
                 }
@@ -512,6 +625,7 @@ fun PlagiarismCheckerScreen(
     back: () -> Unit, goWorkspace: () -> Unit, toast: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var text by remember { mutableStateOf("") }
     var pickedDraftId by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -528,7 +642,7 @@ fun PlagiarismCheckerScreen(
         checking = true; rewrites = emptyList()
         val snapshot = text
         scope.launch {
-            val outcome = runPlagiarismCheck(d, snapshot, pickedDraftId, includeAi)
+            val outcome = runPlagiarismCheck(d, snapshot, pickedDraftId, includeAi, context)
             report = outcome.report; ai = outcome.ai; aiError = outcome.aiError
             checkedText = snapshot
             // Save the result on the picked draft when the text is unchanged.
@@ -554,6 +668,8 @@ fun PlagiarismCheckerScreen(
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(8.dp))
                 PlagiarismHonestyNote()
+                Spacer(Modifier.height(12.dp))
+                MiniLmModelCard(toast)
                 if (d.drafts.isNotEmpty()) {
                     SectionLabel("Pick a draft")
                     d.drafts.take(10).forEach { dr ->
@@ -826,7 +942,7 @@ fun UrlShortenerScreen(
                     Text("No short links yet — created links are saved here.",
                         color = Muted, fontSize = 13.sp)
             }
-            items(d.shortLinks) { link ->
+            items(d.shortLinks, key = { it.id }, contentType = { "shortLink" }) { link ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Text(link.shortUrl, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
                     Text("→ ${link.longUrl}", color = Muted, fontSize = 12.sp,

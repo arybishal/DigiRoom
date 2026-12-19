@@ -322,27 +322,177 @@ fun writeInvoicePdf(context: Context, inv: Invoice, brandName: String,
     return file
 }
 
+// ---------- Demo invoice + fullscreen preview content ----------
+
+/** Realistic demo invoice in [tpl] style (preview / demo autofill). */
+fun demoInvoice(tpl: InvoiceTemplate): Invoice = Invoice(
+    id = "demo", number = if (tpl.id == "quotation") "QTN-001" else "INV-001",
+    type = if (tpl.id == "quotation") "Quotation" else "Invoice",
+    client = "ABC Cafe",
+    items = listOf(
+        InvoiceItem("Social media management (monthly)", 1.0, 20000.0),
+        InvoiceItem("Reel editing", 4.0, 2500.0),
+        InvoiceItem("Ad campaign setup", 1.0, 5000.0)),
+    taxPercent = 13.0, discount = 0.0, currency = "NPR", status = "Draft",
+    note = "Payment within 7 days. Bank transfer / eSewa accepted.",
+    createdAt = System.currentTimeMillis(), templateId = tpl.id,
+    clientContact = "+977 9841234567", clientAddress = "Thamel, Kathmandu",
+    shipping = if (tpl.id == "ecommerce") 500.0 else 0.0,
+    dueAt = System.currentTimeMillis() + 7 * 86_400_000L)
+
+/** Blank invoice skeleton in [tpl] style. */
+fun blankInvoicePreview(tpl: InvoiceTemplate): Invoice = Invoice(
+    id = "blank", number = if (tpl.id == "quotation") "QTN-___" else "INV-___",
+    type = if (tpl.id == "quotation") "Quotation" else "Invoice",
+    client = "", items = emptyList(), taxPercent = 0.0, discount = 0.0,
+    currency = "NPR", status = "Draft", note = "",
+    createdAt = System.currentTimeMillis(), templateId = tpl.id)
+
+/** Full-page invoice rendering following the template's real PDF flags. */
+@Composable
+fun InvoicePreviewContent(tpl: InvoiceTemplate, inv: Invoice, demo: Boolean) {
+    val totals = invoiceTotals(inv.items, inv.taxPercent, inv.discount, inv.shipping)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(Color.White).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(16.dp))) {
+        if (tpl.accentBar) Box(Modifier.fillMaxWidth().height(6.dp)
+            .background(LimeAccent))
+        if (tpl.headerDark) {
+            Column(Modifier.fillMaxWidth().background(Color(0xFF111111)).padding(20.dp),
+                horizontalAlignment = if (tpl.centeredTitle)
+                    Alignment.CenterHorizontally else Alignment.Start) {
+                Text(inv.type.uppercase(), color = Color.White,
+                    fontWeight = FontWeight.Bold, fontSize = 24.sp)
+                Text("${inv.number} · ${if (demo) "Bright Agency" else "Your Business"}",
+                    color = Color(0xFFD1D5DB), fontSize = 12.sp)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(20.dp),
+                horizontalAlignment = if (tpl.centeredTitle)
+                    Alignment.CenterHorizontally else Alignment.Start) {
+                Text(inv.type.uppercase(), color = Color(0xFF111111),
+                    fontWeight = FontWeight.Bold, fontSize = 24.sp)
+                Text("${inv.number} · ${if (demo) "Bright Agency" else "Your Business"}",
+                    color = Color(0xFF6B7280), fontSize = 12.sp)
+            }
+        }
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+            Text(if (inv.type == "Quotation") "PREPARED FOR" else "BILLED TO",
+                color = Color(0xFF6B7280), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(inv.client.ifBlank { "—" }, color = Color(0xFF111111), fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold)
+            listOf(inv.clientContact, inv.clientAddress)
+                .filter { it.isNotBlank() }.forEach {
+                    Text(it, color = Color(0xFF6B7280), fontSize = 12.sp) }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                .background(if (tpl.tableHeaderDark) Color(0xFF111111) else Color(0xFFF7F7F8))
+                .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                val hc = if (tpl.tableHeaderDark) Color.White else Color(0xFF6B7280)
+                Text("ITEM", color = hc, fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("QTY", color = hc, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(18.dp))
+                Text("AMOUNT", color = hc, fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold)
+            }
+            if (inv.items.isEmpty()) {
+                repeat(3) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp,
+                        vertical = 12.dp)) {
+                        Box(Modifier.weight(1f).padding(end = 40.dp).height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)).background(Color(0xFFE5E7EB)))
+                        Text("—", color = Color(0xFF6B7280), fontSize = 12.sp)
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
+                }
+            } else inv.items.forEach { item ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp,
+                    vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.description, color = Color(0xFF111111), fontSize = 13.sp,
+                            lineHeight = 18.sp)
+                        Text("${trimNum(item.qty)} × ${money(item.rate, inv.currency)}",
+                            color = Color(0xFF6B7280), fontSize = 11.sp)
+                    }
+                    Text(trimNum(item.qty), color = Color(0xFF6B7280), fontSize = 13.sp)
+                    Spacer(Modifier.width(18.dp))
+                    Text(money(item.qty * item.rate, inv.currency), color = Color(0xFF111111),
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
+            }
+            Spacer(Modifier.height(12.dp))
+            if (demo) {
+                Text(listOfNotNull(
+                    "Subtotal ${money(totals.subtotal, inv.currency)}",
+                    if (inv.taxPercent > 0)
+                        "Tax ${trimNum(inv.taxPercent)}% ${money(totals.tax, inv.currency)}"
+                    else null,
+                    if (inv.shipping > 0)
+                        "Shipping ${money(inv.shipping, inv.currency)}" else null
+                ).joinToString(" · "), color = Color(0xFF6B7280), fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (tpl.totalBoxDark) {
+                Box(Modifier.align(Alignment.End).clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF111111)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text("TOTAL  ${if (demo) money(totals.total, inv.currency) else "—"}",
+                        color = Color.White, fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp)
+                }
+            } else {
+                Text("TOTAL  ${if (demo) money(totals.total, inv.currency) else "—"}",
+                    color = Color(0xFF111111), fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                    modifier = Modifier.align(Alignment.End))
+            }
+            if (inv.note.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(inv.note, color = Color(0xFF6B7280), fontSize = 12.sp, lineHeight = 17.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
 // ---------- Template gallery ----------
 
+/**
+ * Template gallery. Tap a template -> fullscreen preview (demo toggle).
+ * [d]/[toast]/[onAiDraft]/[onUseDemo] are optional so existing callers
+ * (PlanSell invoice screens) keep compiling unchanged; when supplied,
+ * the preview also offers AI fill of the whole invoice and demo
+ * autofill. Without them, AI fill stays available via
+ * Invoices -> "AI quick create" (AiInvoiceDialog).
+ */
 @Composable
-fun InvoiceTemplateGallery(selectedId: String, onSelect: (InvoiceTemplate) -> Unit) {
+fun InvoiceTemplateGallery(
+    selectedId: String,
+    d: AppData? = null,
+    toast: ((String) -> Unit)? = null,
+    goWorkspace: (() -> Unit)? = null,
+    onAiDraft: ((AiInvoiceDraft, InvoiceTemplate) -> Unit)? = null,
+    onUseDemo: ((Invoice, InvoiceTemplate) -> Unit)? = null,
+    onSelect: (InvoiceTemplate) -> Unit
+) {
+    var preview by remember { mutableStateOf<InvoiceTemplate?>(null) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(vertical = 4.dp)) {
-        items(INVOICE_TEMPLATES) { tpl ->
+        items(INVOICE_TEMPLATES, key = { it.id },
+            contentType = { "invoiceTemplate" }) { tpl ->
             val selected = tpl.id == selectedId
             Column(Modifier.width(132.dp).clip(RoundedCornerShape(18.dp))
-                .background(Card)
-                .border(if (selected) 2.dp else 1.dp, if (selected) Ink else Hairline,
+                .background(Color.White)
+                .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF111111) else Color(0xFFE5E7EB),
                     RoundedCornerShape(18.dp))
-                .clickable { onSelect(tpl) }.padding(10.dp)) {
+                .clickable { preview = tpl }.padding(10.dp)) {
                 // Mini preview mock: header, table rows and total box
                 // follow this template's real PDF layout flags.
                 Column(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Card).border(1.dp, Hairline, RoundedCornerShape(10.dp))) {
+                    .background(Color.White).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(10.dp))) {
                     if (tpl.accentBar) Box(Modifier.fillMaxWidth().height(5.dp)
                         .background(LimeAccent))
                     if (tpl.headerDark) {
-                        Box(Modifier.fillMaxWidth().height(24.dp).background(Ink)
+                        Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF111111))
                             .padding(horizontal = 8.dp),
                             if (tpl.centeredTitle) Alignment.Center
                             else Alignment.CenterStart) {
@@ -351,7 +501,7 @@ fun InvoiceTemplateGallery(selectedId: String, onSelect: (InvoiceTemplate) -> Un
                         }
                     } else {
                         Text("INVOICE", fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                            color = Ink,
+                            color = Color(0xFF111111),
                             modifier = Modifier.padding(top = 6.dp)
                                 .align(if (tpl.centeredTitle) Alignment.CenterHorizontally
                                        else Alignment.Start)
@@ -361,39 +511,39 @@ fun InvoiceTemplateGallery(selectedId: String, onSelect: (InvoiceTemplate) -> Un
                     // Table header row
                     Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
-                        .background(if (tpl.tableHeaderDark) Ink else Soft)
+                        .background(if (tpl.tableHeaderDark) Color(0xFF111111) else Color(0xFFF7F7F8))
                         .padding(horizontal = 6.dp, vertical = 3.dp)) {
                         Text("ITEM", fontSize = 6.sp, fontWeight = FontWeight.Bold,
-                            color = if (tpl.tableHeaderDark) Color.White else Muted,
+                            color = if (tpl.tableHeaderDark) Color.White else Color(0xFF6B7280),
                             modifier = Modifier.weight(1f))
                         Text("QTY", fontSize = 6.sp, fontWeight = FontWeight.Bold,
-                            color = if (tpl.tableHeaderDark) Color.White else Muted)
+                            color = if (tpl.tableHeaderDark) Color.White else Color(0xFF6B7280))
                         Spacer(Modifier.width(8.dp))
                         Text("AMOUNT", fontSize = 6.sp, fontWeight = FontWeight.Bold,
-                            color = if (tpl.tableHeaderDark) Color.White else Muted)
+                            color = if (tpl.tableHeaderDark) Color.White else Color(0xFF6B7280))
                     }
                     repeat(2) { row ->
                         Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             .fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)
                                 .padding(end = if (row == 0) 10.dp else 26.dp).height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)).background(Hairline))
-                            Text(if (row == 0) "2" else "1", fontSize = 7.sp, color = Muted)
+                                .clip(RoundedCornerShape(2.dp)).background(Color(0xFFE5E7EB)))
+                            Text(if (row == 0) "2" else "1", fontSize = 7.sp, color = Color(0xFF6B7280))
                             Spacer(Modifier.width(12.dp))
                             Text(if (row == 0) "240" else "90", fontSize = 7.sp,
-                                fontWeight = FontWeight.SemiBold, color = Ink)
+                                fontWeight = FontWeight.SemiBold, color = Color(0xFF111111))
                         }
                     }
                     Spacer(Modifier.weight(1f))
                     if (tpl.totalBoxDark) {
                         Box(Modifier.padding(8.dp).align(Alignment.End)
-                            .clip(RoundedCornerShape(6.dp)).background(Ink)
+                            .clip(RoundedCornerShape(6.dp)).background(Color(0xFF111111))
                             .padding(horizontal = 8.dp, vertical = 3.dp)) {
                             Text("TOTAL", color = Color.White, fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold)
                         }
                     } else {
-                        Text("TOTAL", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Ink,
+                        Text("TOTAL", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111111),
                             modifier = Modifier.padding(end = 8.dp, bottom = 6.dp)
                                 .align(Alignment.End))
                     }
@@ -401,14 +551,56 @@ fun InvoiceTemplateGallery(selectedId: String, onSelect: (InvoiceTemplate) -> Un
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tpl.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        color = Ink, modifier = Modifier.weight(1f), maxLines = 1)
+                        color = Color(0xFF111111), modifier = Modifier.weight(1f), maxLines = 1)
                     if (selected) Box(Modifier.size(18.dp).clip(CircleShape)
                         .background(LimeAccent), Alignment.Center) {
-                        Icon(Icons.Filled.Check, "Selected", tint = Ink,
+                        Icon(Icons.Filled.Check, "Selected", tint = Color(0xFF111111),
                             modifier = Modifier.size(12.dp))
                     }
                 }
-                Text(tpl.blurb, fontSize = 11.sp, color = Muted, maxLines = 1)
+                Text(tpl.blurb, fontSize = 11.sp, color = Color(0xFF6B7280), maxLines = 1)
+            }
+        }
+    }
+
+    // Fullscreen invoice template preview (demo toggle + optional AI fill).
+    preview?.let { tpl ->
+        TemplatePreviewDialog(
+            title = tpl.name,
+            subtitle = tpl.blurb + if (tpl.id == selectedId) " · Currently selected" else "",
+            d = d, toast = toast ?: {},
+            onClose = { preview = null },
+            onUse = { onSelect(tpl) },
+            onUseDemo = onUseDemo?.let { useDemo ->
+                { useDemo(demoInvoice(tpl), tpl) }
+            },
+            aiLabel = if (onAiDraft != null)
+                "✦ AI fill whole invoice in this template" else null,
+            aiInputLabel = "Describe the work (client, items, amounts, due days)",
+            aiInputRequired = true,
+            aiPrompt = if (onAiDraft != null) { desc -> aiInvoicePrompt(desc) }
+                else null,
+            onAiResult = if (onAiDraft != null) { text: String ->
+                val draft = parseAiInvoice(text)
+                if (draft == null) {
+                    toast?.invoke("AI reply could not be read — try again"); false
+                } else { onAiDraft(draft, tpl); true }
+            } else null,
+            goWorkspace = goWorkspace
+        ) { demo ->
+            InvoicePreviewContent(tpl,
+                if (demo) demoInvoice(tpl) else blankInvoicePreview(tpl), demo)
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo invoice for ABC Cafe — totals include " +
+                    "13% tax" + if (tpl.id == "ecommerce") " and shipping." else "."
+                else "Blank template — client, items and totals are added " +
+                    "in the invoice editor.",
+                color = Color(0xFF6B7280), fontSize = 12.sp, lineHeight = 17.sp)
+            if (onAiDraft == null) {
+                Spacer(Modifier.height(6.dp))
+                Text("AI fill: use \"✦ AI quick create\" on the Invoices " +
+                    "screen — it fills client, items and amounts for you.",
+                    color = Color(0xFF6B7280), fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
     }

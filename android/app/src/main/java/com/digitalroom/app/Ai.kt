@@ -73,9 +73,18 @@ object Ai {
     /** User-edited base URLs (TokenRouter), set by the app. */
     @Volatile var baseUrlOverrides: Map<String, String> = emptyMap()
 
-    internal fun baseUrl(provider: String): String =
-        baseUrlOverrides[provider]?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
-            ?: OPENAI_COMPATIBLE.getValue(provider)
+    internal fun baseUrl(provider: String): String {
+        val override = baseUrlOverrides[provider]?.trim()?.trimEnd('/')
+            ?.takeIf { it.isNotBlank() } ?: return OPENAI_COMPATIBLE.getValue(provider)
+        // A user-typed http:// base URL would send the Bearer key in clear
+        // text (and cleartext is blocked app-wide anyway) — upgrade it.
+        return when {
+            override.startsWith("http://", ignoreCase = true) ->
+                "https://" + override.substring(7)
+            override.contains("://") -> override
+            else -> "https://$override"
+        }
+    }
 
     /** Auth headers per provider. OpenRouter also gets attribution headers. */
     internal fun compatHeaders(provider: String, apiKey: String): Map<String, String> {
@@ -130,7 +139,20 @@ object Ai {
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+            // Cap the body: a broken/hostile endpoint must not OOM the app.
+            // 32 MB still fits base64 image responses comfortably.
+            val body = stream?.use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    buf.write(chunk, 0, n)
+                    if (buf.size() > 32 * 1024 * 1024)
+                        throw java.io.IOException("Response too large (over 32 MB).")
+                }
+                buf.toString(Charsets.UTF_8.name())
+            } ?: ""
             return HttpResp(code, body)
         } finally {
             conn.disconnect()
@@ -350,6 +372,103 @@ object Ai {
         }
     }
 
+    // ---------- Vision (Image to Prompt) ----------
+
+    /** Honest hint when a provider/model rejects image input. Pure/tested. */
+    internal fun visionErrorHint(provider: String, model: String, detail: String): String {
+        val d = detail.lowercase()
+        val noVision = listOf("image", "vision", "multimodal", "modalit",
+            "does not support", "not support", "unsupported").any { d.contains(it) }
+        return if (noVision)
+            "The selected $provider model ($model) does not seem to support " +
+                "images. Pick a vision-capable model in Workspace (e.g. a Gemini " +
+                "Flash/Pro or GPT-4o-class model) and try again."
+        else detail
+    }
+
+    /**
+     * Vision call with the default provider: Gemini inlineData parts,
+     * OpenAI-compatible image_url data URI. Text-only models return an
+     * honest "no vision" error — never a made-up description.
+     */
+    suspend fun describeImage(
+        provider: String, apiKey: String, model: String, prompt: String,
+        base64Image: String, mimeType: String
+    ): Result<String> {
+        if (apiKey.isBlank()) return Result.Err("Add your $provider API key in Workspace first.")
+        if (model.isBlank()) return Result.Err("Select a $provider model in Workspace (Load models) first.")
+        return call(provider) {
+            when (provider) {
+                "Google Gemini" -> {
+                    val body = JSONObject().apply {
+                        put("contents", JSONArray().put(JSONObject().apply {
+                            put("parts", JSONArray()
+                                .put(JSONObject().put("text", prompt))
+                                .put(JSONObject().put("inlineData", JSONObject()
+                                    .put("mimeType", mimeType)
+                                    .put("data", base64Image))))
+                        }))
+                        put("generationConfig", JSONObject().put("temperature", 0.7))
+                    }.toString()
+                    val r = http(
+                        "https://generativelanguage.googleapis.com/v1beta/models/${model.trim()}:generateContent",
+                        method = "POST",
+                        headers = mapOf("x-goog-api-key" to apiKey.trim()),
+                        jsonBody = body)
+                    if (r.code !in 200..299) return@call Result.Err(
+                        visionErrorHint(provider, model.trim(),
+                            friendlyError(provider, r.code, r.body)))
+                    val parts = JSONObject(r.body).optJSONArray("candidates")
+                        ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                    val text = if (parts == null) "" else
+                        (0 until parts.length()).joinToString("") {
+                            parts.optJSONObject(it)?.optString("text") ?: "" }
+                    if (text.isBlank()) Result.Err("Gemini returned an empty response. Try again.")
+                    else {
+                        parseUsage(provider, r.body)?.let { (i, o) ->
+                            report(Usage(provider, model.trim(), i, o,
+                                feature = "Image to Prompt")) }
+                        Result.Ok(text.trim())
+                    }
+                }
+                in OPENAI_COMPATIBLE -> {
+                    val base = baseUrl(provider)
+                    val body = JSONObject().apply {
+                        put("model", model.trim())
+                        put("messages", JSONArray().put(JSONObject()
+                            .put("role", "user")
+                            .put("content", JSONArray()
+                                .put(JSONObject().put("type", "text")
+                                    .put("text", prompt))
+                                .put(JSONObject().put("type", "image_url")
+                                    .put("image_url", JSONObject().put("url",
+                                        "data:$mimeType;base64,$base64Image"))))))
+                        put("temperature", 0.7)
+                    }.toString()
+                    val r = http("$base/chat/completions", method = "POST",
+                        headers = compatHeaders(provider, apiKey), jsonBody = body)
+                    if (r.code !in 200..299) return@call Result.Err(
+                        visionErrorHint(provider, model.trim(),
+                            friendlyError(provider, r.code, r.body)))
+                    val msg = JSONObject(r.body).optJSONArray("choices")
+                        ?.optJSONObject(0)?.optJSONObject("message")
+                    var text = msg?.optString("content") ?: ""
+                    if (text.isBlank()) text = msg?.optString("reasoning_content") ?: ""
+                    if (text.isBlank()) Result.Err("$provider returned an empty response. Try again.")
+                    else {
+                        parseUsage(provider, r.body)?.let { (i, o) ->
+                            report(Usage(provider, model.trim(), i, o,
+                                feature = "Image to Prompt")) }
+                        Result.Ok(text.trim())
+                    }
+                }
+                else -> Result.Err("Image to Prompt needs a vision-capable provider " +
+                    "(Gemini, OpenAI, Groq, OpenRouter, OpenCode or TokenRouter). " +
+                    "Choose one as your default provider in Workspace.")
+            }
+        }
+    }
+
     // ---------- Image generation ----------
 
     data class GeneratedImage(val bytes: ByteArray, val mimeType: String)
@@ -527,7 +646,11 @@ data class WpPublishResult(val id: Long, val link: String, val status: String)
 object WordPress {
     private fun base(site: WpSite): String {
         var u = site.url.trim().trimEnd('/')
-        if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
+        // Application Password goes in a Basic-auth header: never over
+        // cleartext. An http:// site URL is upgraded to https:// (cleartext
+        // traffic is disabled app-wide, so http could never work anyway).
+        if (u.startsWith("http://", ignoreCase = true)) u = "https://" + u.substring(7)
+        else if (!u.startsWith("https://", ignoreCase = true)) u = "https://$u"
         return u
     }
 

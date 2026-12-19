@@ -142,6 +142,80 @@ val COVER_TEMPLATES = listOf(
 )
 val COVER_TONES = listOf("Professional", "Friendly", "Confident", "Enthusiastic")
 
+/** Realistic demo cover letter per template (fullscreen preview / demo autofill). */
+fun coverDemoLetter(template: String): String = when (template) {
+    "Modern" -> """Dear Sarah,
+
+Your Digital Marketer role caught my eye because it is exactly where I do my best work: turning social media into sales. At Bright Agency I grew a retail client's Instagram engagement by 40% in six months and managed 12 client accounts across Meta Ads, content and SEO.
+
+I would love to bring that same mix of creativity and analytics to your team. Can we talk this week?
+
+Best regards,
+Aisha Khan
++971 50 123 4567 | aisha@mail.com"""
+    "Short" -> """Dear Sarah Thomas,
+
+I am applying for the Digital Marketer position at Bright Agency. I have 3 years of experience in social media, Meta Ads and SEO, including a campaign that reached 250k people with 3.2x ROAS.
+
+I would welcome the chance to discuss how I can help your team grow.
+
+Sincerely,
+Aisha Khan"""
+    else -> """Aisha Khan
+Dubai, UAE | +971 50 123 4567 | aisha@mail.com
+
+28 April 2026
+
+Dear Sarah Thomas,
+
+I am writing to apply for the Digital Marketer position at Bright Agency. With 3 years of experience growing social media and paid campaigns for retail brands, I believe I would be a strong fit for your team.
+
+In my current role as Social Media Manager, I increased engagement by 40% in six months and managed 12 client accounts. My Ramadan campaign reached 250k people and delivered 3.2x ROAS. I am Meta Certified and skilled in SEO, content and analytics.
+
+I would welcome the opportunity to discuss how my experience can support Bright Agency's goals. Thank you for your time and consideration.
+
+Sincerely,
+Aisha Khan"""
+}
+
+/** Blank cover-letter skeleton per template (placeholders to fill). */
+fun coverBlankLetter(template: String): String = when (template) {
+    "Modern" -> """Dear [Hiring Manager],
+
+[Opening hook — why this role, why you, in 2-3 lines.]
+
+[Your strongest proof: experience, skills and one result with a number.]
+
+[Closing call to action — ask for a call/interview.]
+
+Best regards,
+[Your Name]
+[Phone] | [Email]"""
+    "Short" -> """Dear [Hiring Manager],
+
+I am applying for the [Job Title] position at [Company]. [One line: years of experience + key skills + best result.]
+
+I would welcome the chance to discuss how I can help your team.
+
+Sincerely,
+[Your Name]"""
+    else -> """[Your Name]
+[City, Country] | [Phone] | [Email]
+
+[Date]
+
+Dear [Hiring Manager],
+
+I am writing to apply for the [Job Title] position at [Company]. [Why you fit, in 2-3 lines.]
+
+[Body: relevant experience, skills and achievements with numbers.]
+
+[Closing: thank them and ask for an interview.]
+
+Sincerely,
+[Your Name]"""
+}
+
 fun blankCv(): CvDocument = CvDocument(
     id = newId(), createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis(),
     experience = listOf(CvEntry(newId())), education = listOf(CvEntry(newId()))
@@ -745,10 +819,15 @@ fun CvPhotoCircle(cv: CvDocument, size: androidx.compose.ui.unit.Dp) {
  * content replaces it instantly as the user edits.
  */
 @Composable
-fun CvLivePreview(cv: CvDocument, modifier: Modifier = Modifier, mini: Boolean = false) {
+fun CvLivePreview(cv: CvDocument, modifier: Modifier = Modifier, mini: Boolean = false,
+                  fillSample: Boolean = true) {
     val t = cvTemplate(cv.templateId)
     val sample = cvPreviewSample(cv.templateId)
-    val shown = cv.copy(
+    // fillSample=false renders the truly blank template (fullscreen preview).
+    val shown = if (!fillSample) cv.copy(
+        fullName = cv.fullName.ifBlank { "Your Name" },
+        jobTitle = cv.jobTitle.ifBlank { "Job Title" })
+    else cv.copy(
         fullName = cv.fullName.ifBlank { sample.fullName },
         jobTitle = cv.jobTitle.ifBlank { sample.jobTitle },
         email = cv.email.ifBlank { sample.email },
@@ -950,7 +1029,7 @@ fun CvTemplateCard(t: CvTemplate, selected: Boolean, cv: CvDocument,
             if (selected) {
                 Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp)
                     .clip(CircleShape).background(Ink), Alignment.Center) {
-                    Icon(Icons.Filled.Check, "Selected", tint = Color.White,
+                    Icon(Icons.Filled.Check, "Selected", tint = OnAccent,
                         modifier = Modifier.size(14.dp))
                 }
             }
@@ -1191,6 +1270,7 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var ats by remember { mutableStateOf<AtsResult?>(null) }
     var showPreview by remember { mutableStateOf(true) }
     var templateCategory by remember { mutableStateOf("All") }
+    var previewTemplate by remember { mutableStateOf<CvTemplate?>(null) }
 
     fun saveDraft() {
         val toSave = draft.copy(updatedAt = System.currentTimeMillis(),
@@ -1260,7 +1340,7 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         if (d.cvs.isEmpty()) Text("No saved CVs yet — create one or let AI draft it above.",
                             color = Muted, fontSize = 13.sp)
                     }
-                    items(d.cvs, key = { it.id }) { cv ->
+                    items(d.cvs, key = { it.id }, contentType = { "cv" }) { cv ->
                         CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                             Text(cv.title, fontWeight = FontWeight.SemiBold, color = Ink)
                             Text("${cv.fullName.ifBlank { "No name" }} · ${cv.jobTitle.ifBlank { "No title" }} · " +
@@ -1293,7 +1373,8 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
                 "Templates" -> {
                     item {
-                        Text("Real mini-page previews of your CV. Tap a template to use it — " +
+                        Text("Real mini-page previews of your CV. Tap a template for a " +
+                            "fullscreen preview (demo data on/off, AI fill) — " +
                             "all keep selectable text and standard headings for ATS software.",
                             color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                         Spacer(Modifier.height(12.dp))
@@ -1308,15 +1389,13 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     }
                     items(CV_TEMPLATES.filter {
                         templateCategory == "All" || it.category == templateCategory
-                    }.chunked(2)) { row ->
+                    }.chunked(2), key = { it.first().id },
+                        contentType = { "cvTemplateRow" }) { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(bottom = 10.dp)) {
                             row.forEach { t ->
                                 CvTemplateCard(t, draft.templateId == t.id, draft,
-                                    Modifier.weight(1f)) {
-                                    draft = draft.copy(templateId = t.id)
-                                    toast("${t.name} selected")
-                                }
+                                    Modifier.weight(1f)) { previewTemplate = t }
                             }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
@@ -1536,6 +1615,68 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
             }
         }
     }
+
+    // Fullscreen CV template preview (demo toggle + AI fill whole CV).
+    previewTemplate?.let { t ->
+        val design = draft.copy(templateId = t.id)
+        TemplatePreviewDialog(
+            title = t.name,
+            subtitle = "${t.category} · ${t.description}",
+            d = d, toast = toast,
+            onClose = { previewTemplate = null },
+            onUse = {
+                draft = draft.copy(templateId = t.id); tab = "Editor"
+                toast("${t.name} selected")
+            },
+            onUseDemo = {
+                draft = cvPreviewSample(t.id).copy(
+                    id = newId(), title = "Demo CV — ${t.name}",
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                    sectionOrder = draft.sectionOrder, fontFamily = draft.fontFamily,
+                    fontScale = draft.fontScale, spacing = draft.spacing,
+                    accent = draft.accent)
+                tab = "Editor"
+                toast("Demo CV loaded — replace every detail with your own")
+            },
+            aiLabel = "✦ AI fill whole CV in this template",
+            aiInputLabel = "Your details: name, target job, years, skills, education…",
+            aiInputRequired = draft.fullName.isBlank() && draft.jobTitle.isBlank(),
+            aiPrompt = { details ->
+                cvGeneratePrompt(
+                    draft.fullName.ifBlank { "[Your Name — see details]" },
+                    draft.jobTitle.ifBlank { "[Target Role — see details]" },
+                    "", draft.skills, "",
+                    details + "\nTemplate style: ${t.name} (${t.description})")
+            },
+            onAiResult = { text ->
+                draft = parseAiCv(text, design)
+                tab = "Editor"
+                toast("AI draft ready — review and edit every box")
+                true
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            if (demo) CvLivePreview(
+                cvPreviewSample(t.id).copy(
+                    sectionOrder = draft.sectionOrder, fontFamily = draft.fontFamily,
+                    fontScale = draft.fontScale, spacing = draft.spacing,
+                    accent = draft.accent),
+                Modifier.fillMaxWidth())
+            else CvLivePreview(
+                design.copy(fullName = "", jobTitle = "", email = "", phone = "",
+                    location = "", links = "", summary = "", skills = "",
+                    experience = emptyList(), education = emptyList(),
+                    projects = emptyList(), certifications = "", languages = "",
+                    showPhoto = false),
+                Modifier.fillMaxWidth(), fillSample = false)
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo person (Aisha Khan) — your CV keeps your own " +
+                    "details and design choices."
+                else "Blank template — section headings only, ready for your details.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
 }
 
 // ---------- Cover Letter Maker ----------
@@ -1549,6 +1690,7 @@ fun CoverLetterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())) }
     var jd by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var previewTemplate by remember { mutableStateOf<Pair<String, String>?>(null) }
     val selectedCv = d.cvs.firstOrNull { it.id == draft.cvId }
 
     fun saveDraft() {
@@ -1576,9 +1718,12 @@ fun CoverLetterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(Card)
                             .border(if (draft.template == name) 2.dp else 1.dp,
                                 if (draft.template == name) Ink else Hairline, RoundedCornerShape(20.dp))
-                            .clickable { draft = draft.copy(template = name) }.padding(12.dp)) {
+                            .clickable { previewTemplate = name to desc }.padding(12.dp)) {
                             Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
                             Text(desc, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Tap to preview", color = Ink, fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1650,7 +1795,7 @@ fun CoverLetterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 if (d.coverLetters.isEmpty()) Text("Nothing saved yet.",
                     color = Muted, fontSize = 13.sp)
             }
-            items(d.coverLetters, key = { it.id }) { letter ->
+            items(d.coverLetters, key = { it.id }, contentType = { "coverLetter" }) { letter ->
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Text(letter.title, fontWeight = FontWeight.SemiBold, color = Ink)
                     Text("${letter.template} · ${letter.tone} · ${fmtDateTime(letter.updatedAt)}",
@@ -1675,6 +1820,54 @@ fun CoverLetterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
             }
             item { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+
+    // Fullscreen cover-letter template preview (demo toggle + AI fill).
+    previewTemplate?.let { (name, desc) ->
+        TemplatePreviewDialog(
+            title = "$name cover letter",
+            subtitle = desc,
+            d = d, toast = toast,
+            onClose = { previewTemplate = null },
+            onUse = {
+                draft = draft.copy(template = name)
+                toast("$name template selected")
+            },
+            onUseDemo = {
+                draft = draft.copy(id = newId(), template = name,
+                    title = "Demo letter — $name",
+                    jobTitle = "Digital Marketer", company = "Bright Agency",
+                    body = coverDemoLetter(name),
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis())
+                toast("Demo letter loaded — replace every detail with your own")
+            },
+            aiLabel = "✦ AI fill whole letter in this template",
+            aiInputLabel = "Job + your experience (or paste the job description)",
+            aiInputRequired = draft.jobTitle.isBlank(),
+            aiPrompt = { details ->
+                coverLetterPrompt(
+                    draft.jobTitle.ifBlank { "the role described below" },
+                    draft.company,
+                    listOf(jd, details).filter { it.isNotBlank() }
+                        .joinToString("\n"),
+                    draft.tone, name, selectedCv)
+            },
+            onAiResult = { text ->
+                draft = draft.copy(template = name, body = text.trim())
+                toast("Letter ready — review and edit below")
+                true
+            },
+            goWorkspace = goWorkspace
+        ) { demo ->
+            TemplatePreviewPaper(
+                if (demo) coverDemoLetter(name) else coverBlankLetter(name))
+            Spacer(Modifier.height(10.dp))
+            Text(if (demo) "Demo letter for a Digital Marketer role — " +
+                    "AI fill uses your job, tone and saved CV."
+                else "Blank $name skeleton — brackets show what to fill.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
