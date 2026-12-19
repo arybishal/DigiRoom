@@ -31,6 +31,7 @@ and approval before anything goes live.
   publishing uploads the images to WordPress and sets the featured image.
 - **Writing Rules Engine** — brand/global/SEO/platform rules with toggles,
   applied to every AI generation.
+- **Ask DigiRoom AI** — floating chat button opens an AI chat popup about the app and marketing (your own API key/model).
 - **Caption Generator** (Tools, above Hashtag Generator) — topic + platform +
   tone → 6 caption variations; copying a caption **auto-saves** it to Saved
   Captions for later (copy again / use in Social Composer / delete).

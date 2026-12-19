@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +34,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -76,7 +78,8 @@ val Card: Color get() = if (IsDark) Charcoal else Color.White
 val Soft: Color get() = if (IsDark) CharcoalSoft else Color(0xFFECECE9)
 val Hairline: Color get() = if (IsDark) Color(0xFF2C2C2C) else Color(0xFFE7E7E4)
 val Outline: Color get() = Hairline
-val Muted: Color get() = if (IsDark) Color(0xFFA3A3A3) else Color(0xFF737373)
+val Muted: Color get() = if (IsDark) Color(0xFFC4C4C4) else Color(0xFF4A4A4A)
+val MutedOnBlack = Color(0xFFC4C4C4)
 val Green: Color get() = if (IsDark) Lime else Color(0xFF4D7C0F)
 
 val Jakarta = FontFamily(
@@ -95,13 +98,13 @@ val AppTypography = Typography(
     headlineSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.4).sp),
     titleLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = (-0.3).sp),
     titleMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = (-0.2).sp),
-    titleSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp),
+    titleSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp),
     bodyLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 21.sp),
-    bodyMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
-    bodySmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+    bodyMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
     labelLarge = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 17.sp),
     labelMedium = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp),
-    labelSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp)
+    labelSmall = TextStyle(fontFamily = Jakarta, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 14.sp)
 )
 
 val AppShapes = Shapes(
@@ -151,6 +154,8 @@ fun DigitalRoomApp() {
     var data by remember { mutableStateOf<AppData?>(null) }
     var tab by remember { mutableStateOf(Tab.Home) }
     var sub by remember { mutableStateOf<Sub?>(null) }
+    var showChat by remember { mutableStateOf(false) }
+    val chatMessages = remember { mutableStateListOf<ChatMsg>() }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) { data = Store.load(context) }
@@ -210,50 +215,47 @@ fun DigitalRoomApp() {
         error = Color(0xFFB3261E), onError = Color.White
     ), typography = AppTypography, shapes = AppShapes) {
 
+    val onHome = tab == Tab.Home && sub == null
     Scaffold(
-        containerColor = Paper,
+        containerColor = if (onHome) TrueBlack else Paper,
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            // Floating dark pill nav (reference): lime pill = selected (icon+label),
-            // charcoal circles = unselected (icon only). Black in both themes.
-            Box(Modifier.fillMaxWidth().background(Paper)
-                .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
-                    .background(TrueBlack).padding(6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Tab.entries.forEach { t ->
-                        val selected = tab == t && sub == null
-                        if (selected) {
-                            Row(Modifier.animateContentSize().clip(RoundedCornerShape(50))
-                                .background(Lime).clickable { tab = t; sub = null }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(t.icon, t.label, tint = TrueBlack, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(t.label, color = TrueBlack, fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        } else {
-                            Box(Modifier.animateContentSize().size(44.dp).clip(CircleShape)
-                                .background(CharcoalSoft).clickable { tab = t; sub = null },
-                                Alignment.Center) {
-                                Icon(t.icon, t.label, tint = Color.White, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
+        floatingActionButton = {
+            if (sub == null) {
+                // AI chat popup button, floating above the pill nav.
+                Box(Modifier.size(58.dp).clip(CircleShape).background(Lime)
+                    .clickable { showChat = true }, Alignment.Center) {
+                    Icon(Icons.Filled.ChatBubble, "Ask DigiRoom AI",
+                        tint = TrueBlack, modifier = Modifier.size(26.dp))
                 }
+            }
+        },
+        bottomBar = {
+            // Floating dark pill nav with sliding lime bubble (reference).
+            Box(Modifier.fillMaxWidth().background(if (onHome) TrueBlack else Paper)
+                .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                BottomNav(tab, subActive = sub != null) { t -> tab = t; sub = null }
             }
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (val s = sub) {
-                null -> when (tab) {
-                    Tab.Home -> HomeScreen(d, ::update, { sub = it }, { tab = it })
-                    Tab.Create -> CreateScreen({ sub = it })
-                    Tab.Calendar -> CalendarScreen(d, ::update, { sub = it }, ::toast)
-                    Tab.Assets -> AssetsScreen(d, ::update, ::toast)
-                    Tab.Workspace -> WorkspaceScreen(d, ::update, { sub = it }, ::toast, updateStatus) { checkUpdates(manual = true) }
+                null -> androidx.compose.animation.AnimatedContent(
+                    targetState = tab, label = "tabContent",
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(
+                            androidx.compose.animation.core.tween(220)) +
+                            androidx.compose.animation.slideInHorizontally(
+                                androidx.compose.animation.core.tween(220)) { it / 12 })
+                            .togetherWith(androidx.compose.animation.fadeOut(
+                                androidx.compose.animation.core.tween(160)))
+                    }) { t ->
+                    when (t) {
+                        Tab.Home -> HomeScreen(d, ::update, { sub = it }, { tab = it })
+                        Tab.Create -> CreateScreen({ sub = it })
+                        Tab.Calendar -> CalendarScreen(d, ::update, { sub = it }, ::toast)
+                        Tab.Assets -> AssetsScreen(d, ::update, ::toast)
+                        Tab.Workspace -> WorkspaceScreen(d, ::update, { sub = it }, ::toast, updateStatus) { checkUpdates(manual = true) }
+                    }
                 }
                 is Sub.Editor -> EditorScreen(d, s.draftId, ::update, { sub = it }, { sub = null }, ::toast)
                 Sub.BlogNew -> BlogNewScreen(d, ::update, { sub = it }, ::toast)
@@ -275,6 +277,10 @@ fun DigitalRoomApp() {
                 Sub.CaptionGen -> CaptionGenScreen(d, ::update, { sub = it }, { sub = null }, ::toast) { tab = it; sub = null }
             }
         }
+    }
+    if (showChat) {
+        AiChatSheet(d, chatMessages, onClose = { showChat = false },
+            goWorkspace = { showChat = false; tab = Tab.Workspace; sub = null })
     }
     updateInfo?.let { info ->
         AlertDialog(
@@ -373,6 +379,208 @@ fun DigitalRoomApp() {
     }
 }
 
+/**
+ * Floating pill nav with a sliding lime "bubble": the active pill springs
+ * across slots (slight overshoot + stretch in transit), icon/label crossfade.
+ */
+@Composable
+fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
+    val tabs = Tab.entries
+    val activeIndex = tabs.indexOf(tab)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
+        .background(TrueBlack).padding(horizontal = 6.dp, vertical = 6.dp)) {
+        val slot = maxWidth / tabs.size
+        val slotPx = with(density) { slot.toPx() }
+        val offsetX by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = activeIndex * slotPx,
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 0.72f,
+                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+            label = "navBubble")
+        val stretch = 1f + (kotlin.math.abs(activeIndex * slotPx - offsetX) / slotPx * 0.35f)
+            .coerceAtMost(0.4f)
+        // Sliding lime bubble behind the icons.
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(offsetX.toInt(), 0) }
+            .width(slot).height(52.dp)
+            .graphicsLayer { scaleX = stretch }
+            .padding(horizontal = 2.dp)
+            .clip(RoundedCornerShape(50)).background(Lime))
+        Row(Modifier.fillMaxWidth()) {
+            tabs.forEach { t ->
+                val selected = tab == t && !subActive
+                Box(Modifier.width(slot).height(52.dp).clip(RoundedCornerShape(50))
+                    .clickable { onSelect(t) }, Alignment.Center) {
+                    if (!selected) {
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft),
+                            Alignment.Center) {
+                            Icon(t.icon, t.label, tint = Color.White,
+                                modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    androidx.compose.animation.AnimatedVisibility(selected,
+                        enter = androidx.compose.animation.fadeIn() +
+                            androidx.compose.animation.scaleIn(initialScale = 0.7f),
+                        exit = androidx.compose.animation.fadeOut() +
+                            androidx.compose.animation.scaleOut(targetScale = 0.7f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 4.dp)) {
+                            Icon(t.icon, t.label, tint = TrueBlack,
+                                modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(t.label, color = TrueBlack, fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- AI chat popup ----------
+data class ChatMsg(val text: String, val fromUser: Boolean)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit, goWorkspace: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val provider = d.defaultTextProvider
+    val model = d.selectedModels[provider] ?: ""
+    val apiKey = d.apiKeys[provider] ?: ""
+    val ready = apiKey.isNotBlank() && model.isNotBlank()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(messages.size, busy) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    }
+    fun send(text: String) {
+        val q = text.trim()
+        if (q.isBlank() || busy || !ready) return
+        messages.add(ChatMsg(q, true)); input = ""; busy = true
+        val history = messages.takeLast(12).joinToString("\n") {
+            (if (it.fromUser) "User: " else "Assistant: ") + it.text
+        }
+        val prompt = """
+            You are the built-in AI assistant inside the DigiRoom (DigitalRoom) Android app,
+            an AI digital marketing hub. Help the user with the app and with marketing content.
+            App features you know: Content Studio (blog articles with featured/in-article AI
+            images, WordPress publishing), Social Composer (add social accounts, caption +
+            media, post now via share sheet or schedule, How to connect guides per platform),
+            Caption Generator (copied captions auto-save), Hashtag Generator, Workspace
+            (AI provider API keys + model selection, WordPress websites, app updates),
+            Calendar scheduling and Approvals, Assets, Brands. Direct social API posting is
+            not live yet (backend OAuth phase); Post now opens the share sheet.
+            Answer in the same language the user writes in (English, Nepali or Romanized
+            Nepali). Be concise, friendly and practical. Never invent app features.
+            Conversation so far:
+            $history
+            Assistant:
+        """.trimIndent()
+        scope.launch {
+            when (val r = Ai.generateText(provider, apiKey, model, prompt)) {
+                is Ai.Result.Ok -> messages.add(ChatMsg(r.value.trim(), false))
+                is Ai.Result.Err -> messages.add(ChatMsg("⚠ ${r.message}", false))
+            }
+            busy = false
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = TrueBlack,
+        contentColor = Color.White, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)
+            .padding(horizontal = 20.dp).navigationBarsPadding()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Lime), Alignment.Center) {
+                    Icon(Icons.Filled.ChatBubble, null, tint = TrueBlack, modifier = Modifier.size(22.dp)) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Ask DigiRoom AI", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text(if (ready) "$provider · $model" else "AI not set up yet",
+                        fontSize = 13.sp, color = MutedOnBlack, maxLines = 1)
+                }
+                if (messages.isNotEmpty())
+                    CircleButton(Icons.Filled.Delete, "Clear chat", bg = Charcoal,
+                        tint = Color.White, size = 44) { messages.clear() }
+                Spacer(Modifier.width(8.dp))
+                CircleButton(Icons.Filled.Close, "Close", bg = Charcoal,
+                    tint = Color.White, size = 44) { onClose() }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (!ready) {
+                Column(Modifier.clip(RoundedCornerShape(26.dp)).background(Charcoal).padding(20.dp)) {
+                    Text("Add your AI key first", fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Chat uses your own $provider API key and selected model. " +
+                        "Workspace → AI providers: paste key, Save, pick a model. Nothing is faked.",
+                        fontSize = 14.sp, lineHeight = 20.sp, color = MutedOnBlack)
+                    Spacer(Modifier.height(16.dp))
+                    PillButton("Go to Workspace", Modifier.fillMaxWidth()) { goWorkspace() }
+                }
+            } else {
+                if (messages.isEmpty()) {
+                    Text("Hi Bishal! Ask me anything about DigiRoom or your marketing.",
+                        fontSize = 15.sp, lineHeight = 21.sp, color = Color.White)
+                    Spacer(Modifier.height(12.dp))
+                    listOf("How do I connect Instagram?", "Write a caption idea",
+                        "How does scheduling work?").forEach { q ->
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Charcoal)
+                            .clickable { send(q) }
+                            .padding(horizontal = 16.dp, vertical = 11.dp)) {
+                            Text(q, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                LazyColumn(state = listState, modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(messages) { m ->
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (m.fromUser) Arrangement.End else Arrangement.Start) {
+                            Box(Modifier.fillMaxWidth(0.85f)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(if (m.fromUser) Lime else CharcoalSoft)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Text(m.text, fontSize = 15.sp, lineHeight = 21.sp,
+                                    color = if (m.fromUser) TrueBlack else Color.White)
+                            }
+                        }
+                    }
+                    if (busy) item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(color = Lime, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text("Thinking…", fontSize = 14.sp, color = MutedOnBlack)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(input, { input = it },
+                        placeholder = { Text("Message DigiRoom AI…", color = MutedOnBlack) },
+                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(50),
+                        maxLines = 3,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Lime, unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = Charcoal, unfocusedContainerColor = Charcoal,
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                            cursorColor = Lime))
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.size(54.dp).clip(CircleShape)
+                        .background(if (busy) CharcoalSoft else Lime)
+                        .clickable { send(input) }, Alignment.Center) {
+                        Icon(Icons.Filled.Send, "Send",
+                            tint = if (busy) MutedOnBlack else TrueBlack,
+                            modifier = Modifier.size(23.dp))
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
 @Composable fun Screen(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Paper)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
@@ -412,32 +620,38 @@ fun DigitalRoomApp() {
     }
 }
 
-@Composable fun SectionLabel(text: String) {
-    Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink,
+@Composable fun SectionLabel(text: String, color: Color = Ink) {
+    Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = color,
         letterSpacing = (-0.3).sp,
         modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))
 }
 
-@Composable fun MenuRow(icon: ImageVector, title: String, subtitle: String, trailing: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Card)
+/** onBlack=true: charcoal card + white text for the black Home / black sheets. */
+@Composable fun MenuRow(icon: ImageVector, title: String, subtitle: String, trailing: String? = null,
+                     onBlack: Boolean = false, onClick: () -> Unit) {
+    val fg = if (onBlack) Color.White else Ink
+    val sub = if (onBlack) MutedOnBlack else Muted
+    val circleBg = if (onBlack) CharcoalSoft else Soft
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .background(if (onBlack) Charcoal else Card)
         .clickable { onClick() }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(Soft), Alignment.Center) {
-            Icon(icon, null, tint = Ink, modifier = Modifier.size(21.dp)) }
+        Box(Modifier.size(48.dp).clip(CircleShape).background(circleBg), Alignment.Center) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(21.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
-            Text(subtitle, color = Muted, fontSize = 12.sp)
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = fg)
+            Text(subtitle, color = sub, fontSize = 13.sp, lineHeight = 17.sp)
         }
         if (trailing != null) {
             Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
                 .padding(horizontal = 10.dp, vertical = 5.dp)) {
-                Text(trailing, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack)
+                Text(trailing, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack)
             }
             Spacer(Modifier.width(8.dp))
         }
-        Box(Modifier.size(32.dp).clip(CircleShape).background(Soft), Alignment.Center) {
-            Icon(Icons.Filled.ChevronRight, null, tint = Muted, modifier = Modifier.size(18.dp)) }
+        Box(Modifier.size(32.dp).clip(CircleShape).background(circleBg), Alignment.Center) {
+            Icon(Icons.Filled.ChevronRight, null, tint = fg, modifier = Modifier.size(18.dp)) }
     }
     Spacer(Modifier.height(10.dp))
 }
@@ -475,7 +689,7 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
                        value: String, label: String, pill: String, onClick: () -> Unit) {
     val bg = if (darkCard) Charcoal else Color.White
     val fg = if (darkCard) Color.White else TrueBlack
-    val sub = if (darkCard) Color.White.copy(alpha = 0.6f) else TrueBlack.copy(alpha = 0.55f)
+    val sub = if (darkCard) MutedOnBlack else Color(0xFF4A4A4A)
     Column(modifier.height(136.dp).clip(RoundedCornerShape(28.dp)).background(bg)
         .clickable { onClick() }.padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -486,12 +700,39 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
             Box(Modifier.clip(RoundedCornerShape(50))
                 .background(if (darkCard) Lime else Color(0xFFF0F0EE))
                 .padding(horizontal = 9.dp, vertical = 4.dp)) {
-                Text(pill, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack, maxLines = 1) }
+                Text(pill, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack, maxLines = 1) }
         }
         Spacer(Modifier.weight(1f))
-        Text(value, fontSize = 30.sp, fontWeight = FontWeight.SemiBold,
+        Text(value, fontSize = 34.sp, fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.8).sp, color = fg)
-        Text(label, fontSize = 12.sp, color = sub)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = sub)
+    }
+}
+
+/** Compact square tile for Home Tools/Modules grids (charcoal on black). */
+@Composable fun HomeTile(modifier: Modifier, icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(modifier.height(98.dp).clip(RoundedCornerShape(22.dp)).background(Charcoal)
+        .clickable { onClick() }.padding(horizontal = 6.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft), Alignment.Center) {
+            Icon(icon, label, tint = Lime, modifier = Modifier.size(21.dp)) }
+        Spacer(Modifier.height(8.dp))
+        Text(label, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+            color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2)
+    }
+}
+
+@Composable fun TileGrid(tiles: List<Triple<ImageVector, String, () -> Unit>>) {
+    tiles.chunked(4).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { (icon, label, action) ->
+                HomeTile(Modifier.weight(1f), icon, label, action)
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+        Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -505,39 +746,35 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
     // Real counts only — bars are drafts / approvals / scheduled / assets / brands.
     val bars = listOf(d.drafts.size, pending, scheduled, d.assets.size, d.brands.size)
     val barMax = (bars.maxOrNull() ?: 0).coerceAtLeast(1)
-    LazyColumn(Modifier.fillMaxSize().background(Paper).padding(horizontal = 20.dp)) {
+    // Reference screen 1: Home is always a BLACK surface, even in light theme.
+    LazyColumn(Modifier.fillMaxSize().background(TrueBlack).padding(horizontal = 20.dp)) {
         item {
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                CircleButton(Icons.Filled.Bolt, "Create", bg = OliveCircle, tint = Lime, size = 52) { goTab(Tab.Create) }
+                CircleButton(Icons.Filled.Bolt, "Create", bg = OliveCircle, tint = Lime, size = 54) { goTab(Tab.Create) }
                 Spacer(Modifier.weight(1f))
-                CircleButton(Icons.Filled.Notifications, "Approvals", size = 52, dot = pending > 0) { go(Sub.Approvals) }
+                CircleButton(Icons.Filled.Apps, "Create", bg = Charcoal, tint = Color.White, size = 54) { goTab(Tab.Create) }
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(52.dp).clip(CircleShape)
-                    .background(try { Color(android.graphics.Color.parseColor(d.activeBrand.colorHex)) }
-                                catch (_: Exception) { TrueBlack })
-                    .clickable { go(Sub.Brands) }, Alignment.Center) {
-                    Text(d.activeBrand.name.take(1), color = Color.White,
-                        fontWeight = FontWeight.SemiBold, fontSize = 18.sp) }
+                CircleButton(Icons.Filled.Notifications, "Approvals", bg = Charcoal,
+                    tint = Color.White, size = 54, dot = true) { go(Sub.Approvals) }
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(54.dp).clip(CircleShape).background(Lime)
+                    .clickable { goTab(Tab.Workspace) }, Alignment.Center) {
+                    Text("B", color = TrueBlack, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
             }
-            Spacer(Modifier.height(26.dp))
-            Text("$greeting,", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Muted)
-            Text(d.activeBrand.name, fontSize = 32.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.8).sp, color = Ink, maxLines = 1)
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                d.brands.forEach { b -> Chip(b.name, b.id == d.activeBrandId) { update { it.copy(activeBrandId = b.id) } } }
-            }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(28.dp))
+            Text("$greeting,", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MutedOnBlack)
+            Text("Bishal", fontSize = 38.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.8).sp, color = Color.White, maxLines = 1)
+            Spacer(Modifier.height(20.dp))
             // Lime hero card (reference screen 1) with a real headline metric.
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Lime)
                 .clickable { goTab(Tab.Calendar) }.padding(22.dp)) {
                 Column {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
-                            Text("Scheduled posts", fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                color = TrueBlack.copy(alpha = 0.65f))
+                            Text("Scheduled posts", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                color = TrueBlack)
                             Text("$scheduled", fontSize = 56.sp, fontWeight = FontWeight.SemiBold,
                                 letterSpacing = (-1.5).sp, lineHeight = 60.sp, color = TrueBlack)
                         }
@@ -549,14 +786,16 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     Row(verticalAlignment = Alignment.Bottom) {
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White)
                             .padding(horizontal = 12.dp, vertical = 7.dp)) {
-                            Text("${d.publishingMode} mode", fontSize = 11.sp,
+                            Text("${d.publishingMode} mode", fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold, color = TrueBlack) }
                         Spacer(Modifier.weight(1f))
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.Bottom) {
-                            bars.forEach { v ->
-                                Box(Modifier.width(7.dp)
-                                    .height((6 + 30 * v / barMax).dp)
+                            bars.forEachIndexed { i, v ->
+                                // Visible baseline bars even when every count is 0.
+                                val h = if (bars.all { it == 0 }) 14 + i * 6
+                                        else 12 + 28 * v / barMax
+                                Box(Modifier.width(8.dp).height(h.dp)
                                     .clip(RoundedCornerShape(50)).background(TrueBlack))
                             }
                         }
@@ -565,7 +804,8 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
             }
             Text(next?.let { "Next: ${fmtDateTime(it.epochMillis)} · ${it.caption.take(48)}" }
                     ?: "Nothing scheduled yet — your queue, drafts and approvals live here.",
-                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                color = MutedOnBlack, fontSize = 13.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(Modifier.weight(1f), darkCard = true, icon = Icons.Filled.Edit,
@@ -584,23 +824,46 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     value = "${d.assets.size}", label = "Assets",
                     pill = "${d.brands.size} brands") { goTab(Tab.Assets) }
             }
-            SectionLabel("Needs you")
-            MenuRow(Icons.Filled.CheckCircle, "$pending approval${if (pending == 1) "" else "s"} waiting",
-                "Nothing publishes without your yes") { go(Sub.Approvals) }
-            MenuRow(Icons.Filled.Schedule, next?.let { "Next: ${fmtDateTime(it.epochMillis)}" } ?: "Nothing scheduled yet",
-                next?.caption?.take(60) ?: "Create a social post to fill the calendar") { goTab(Tab.Calendar) }
-            SectionLabel("Tools")
-            MenuRow(Icons.Filled.ChatBubble, "Caption Generator", "Topic → 6 captions, copied ones auto-save") { go(Sub.CaptionGen) }
-            MenuRow(Icons.Filled.Tag, "Hashtag Generator", "Paste a caption → 6 sets of 5 hashtags") { go(Sub.Hashtag) }
-            SectionLabel("Modules")
-            MenuRow(Icons.Filled.Edit, "Content Studio", "Blog writer + drafts, your writing rules") { go(Sub.BlogNew) }
-            MenuRow(Icons.Filled.Checkroom, "Fashion Studio", "Model + garment try-on") { go(Sub.Fashion) }
-            MenuRow(Icons.Filled.Share, "Social Composer", "Caption, platforms, schedule") { go(Sub.Composer(null)) }
-            MenuRow(Icons.Filled.TrendingUp, "SEO Studio", "Search Console data") { go(Sub.Seo) }
-            MenuRow(Icons.Filled.BarChart, "Analytics", "What worked, per brand") { go(Sub.Analytics) }
-            MenuRow(Icons.Filled.AutoMode, "Automation", "Workflows with approval gates") { go(Sub.Automation) }
-            MenuRow(Icons.Filled.Business, "Brands", "Brand kits, accounts, isolation") { go(Sub.Brands) }
-            Spacer(Modifier.height(8.dp))
+            if (pending > 0) {
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Lime)
+                    .clickable { go(Sub.Approvals) }.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.CheckCircle, null, tint = TrueBlack, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("$pending approval${if (pending == 1) "" else "s"} waiting for you",
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack,
+                        modifier = Modifier.weight(1f))
+                    Icon(Icons.Filled.ChevronRight, null, tint = TrueBlack)
+                }
+            }
+            SectionLabel("Tools", color = Color.White)
+            TileGrid(listOf(
+                Triple(Icons.Filled.ChatBubble, "Caption Gen") { go(Sub.CaptionGen) },
+                Triple(Icons.Filled.Tag, "Hashtags") { go(Sub.Hashtag) },
+                Triple(Icons.Filled.Article, "Blog Writer") { go(Sub.BlogNew) },
+                Triple(Icons.Filled.Share, "Social Post") { go(Sub.Composer(null)) },
+                Triple(Icons.Filled.Checkroom, "Fashion") { go(Sub.Fashion) },
+                Triple(Icons.Filled.Image, "AI Image") { go(Sub.ImageStudio) },
+                Triple(Icons.Filled.Campaign, "Campaign") { go(Sub.Campaign) },
+                Triple(Icons.Filled.Edit, "Drafts") { go(Sub.Editor(null)) }
+            ))
+            SectionLabel("Modules", color = Color.White)
+            TileGrid(listOf(
+                Triple(Icons.Filled.DateRange, "Calendar") { goTab(Tab.Calendar) },
+                Triple(Icons.Filled.CheckCircle, "Approvals") { go(Sub.Approvals) },
+                Triple(Icons.Filled.PhotoLibrary, "Assets") { goTab(Tab.Assets) },
+                Triple(Icons.Filled.Language, "Websites") { go(Sub.Websites) },
+                Triple(Icons.Filled.Business, "Brands") { go(Sub.Brands) },
+                Triple(Icons.Filled.Rule, "Rules") { go(Sub.Rules) },
+                Triple(Icons.Filled.Article, "Templates") { go(Sub.Templates) },
+                Triple(Icons.Filled.AutoMode, "Automation") { go(Sub.Automation) },
+                Triple(Icons.Filled.TrendingUp, "SEO") { go(Sub.Seo) },
+                Triple(Icons.Filled.BarChart, "Analytics") { go(Sub.Analytics) },
+                Triple(Icons.Filled.Person, "Workspace") { goTab(Tab.Workspace) },
+                Triple(Icons.Filled.AddCircle, "Create") { goTab(Tab.Create) }
+            ))
+            Spacer(Modifier.height(28.dp))
         }
     }
 }
@@ -1106,7 +1369,7 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { go(Sub.Editor(dr.id)) }) {
                         Text(dr.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
-                        Text(fmtDateTime(dr.updated), color = Muted, fontSize = 11.sp)
+                        Text(fmtDateTime(dr.updated), color = Muted, fontSize = 12.sp)
                     }
                     IconButton(onClick = { update { it.copy(drafts = it.drafts.filter { x -> x.id != dr.id }) } }) {
                         Icon(Icons.Filled.Delete, "Delete", tint = Muted) }
@@ -1159,7 +1422,7 @@ fun RulesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(r.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("${r.scope} rule", color = Muted, fontSize = 11.sp)
+                            Text("${r.scope} rule", color = Muted, fontSize = 12.sp)
                         }
                         Switch(r.enabled, { v -> update { it.copy(rules = it.rules.map { x -> if (x.id == r.id) x.copy(enabled = v) else x }) } })
                         IconButton(onClick = { update { it.copy(rules = it.rules.filter { x -> x.id != r.id }) } }) {
@@ -1204,7 +1467,7 @@ fun TemplatesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                                 fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(if (t.id == "expert") "Default · your official blog template"
                                  else "${t.text.length} characters",
-                                color = Muted, fontSize = 11.sp)
+                                color = Muted, fontSize = 12.sp)
                         }
                         if (t.id == d.selectedTemplateId)
                             Text("IN USE", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Green)
@@ -1288,7 +1551,7 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
                             color = Ink, modifier = Modifier.weight(1f))
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
                             .padding(horizontal = 10.dp, vertical = 4.dp)) {
-                            Text("Connected", color = TrueBlack, fontSize = 10.sp,
+                            Text("Connected", color = TrueBlack, fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold) }
                     }
                     Text("${s.url}\nUser: ${s.username} · App password: ••••••••",
@@ -1347,7 +1610,7 @@ fun WpEditScreen(d: AppData, id: String?, update: ((AppData) -> AppData) -> Unit
                         color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(14.dp))
-                Field(name, { name = it }, "Site name, e.g. ButtonBlank")
+                Field(name, { name = it }, "Site name, e.g. My Website")
                 Spacer(Modifier.height(10.dp))
                 Field(url, { url = it }, "Site URL, e.g. https://buttonblank.com")
                 Spacer(Modifier.height(10.dp))
@@ -1433,7 +1696,7 @@ fun ImageSlot(label: String, uri: String?, modifier: Modifier, onClick: () -> Un
             Icon(Icons.Filled.AddAPhoto, null, tint = Muted, modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(8.dp))
             Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text("Tap to pick", color = Muted, fontSize = 11.sp)
+            Text("Tap to pick", color = Muted, fontSize = 12.sp)
         }
     }
 }
@@ -1683,7 +1946,7 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                                 Spacer(Modifier.height(6.dp))
                                 Text(acc.handle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                     color = if (isSel) TrueBlack else Ink, maxLines = 1)
-                                Text(acc.platform, fontSize = 10.sp,
+                                Text(acc.platform, fontSize = 12.sp,
                                     color = if (isSel) TrueBlack else Muted, maxLines = 1)
                                 Text("Manual share", fontSize = 9.sp,
                                     color = if (isSel) TrueBlack else Muted)
@@ -1698,7 +1961,7 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                     Spacer(Modifier.height(8.dp))
                     Text("Tap accounts to choose where this post goes. “Manual share” = post now " +
                         "opens the platform app via share; direct API posting arrives with account connection.",
-                        color = Muted, fontSize = 11.sp)
+                        color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
                 }
                 PillButton("+ Add account", Modifier.fillMaxWidth(), dark = false) {
@@ -1715,7 +1978,7 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                         Spacer(Modifier.height(10.dp))
                         Field(newHandle, { newHandle = it }, "Handle / page name (e.g. @yourbrand)")
                         PLATFORM_GUIDES.firstOrNull { it.platform == newPlatform }?.let { g ->
-                            Text(g.account, color = Muted, fontSize = 11.sp,
+                            Text(g.account, color = Muted, fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 8.dp)) }
                         Spacer(Modifier.height(10.dp))
                         PillButton("Save account", Modifier.fillMaxWidth()) {
@@ -1860,11 +2123,16 @@ fun CalendarScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
             Text("Nothing scheduled yet.", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Posts you schedule appear here, grouped by day.", color = Muted, fontSize = 13.sp)
         } else {
+            // Reference screen 2: light header, black rounded sheet, charcoal cards.
             val grouped = d.posts.sortedBy { it.epochMillis }.groupBy { fmtDate(it.epochMillis) }
-            LazyColumn {
-                grouped.forEach { (day, posts) ->
-                    item { SectionLabel(day) }
-                    items(posts) { p -> PostRow(d, p, update, go, toast) }
+            Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
+                .background(TrueBlack).padding(horizontal = 16.dp)) {
+                LazyColumn {
+                    grouped.forEach { (day, posts) ->
+                        item { SectionLabel(day, color = Color.White) }
+                        items(posts) { p -> PostRow(d, p, update, go, toast) }
+                    }
+                    item { Spacer(Modifier.height(20.dp)) }
                 }
             }
         }
@@ -1873,20 +2141,25 @@ fun CalendarScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
 
 @Composable
 fun PostRow(d: AppData, p: Post, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit) {
-    CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)
+        .clip(RoundedCornerShape(26.dp)).background(Charcoal).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(p.caption, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                Text(p.caption, fontSize = 15.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
                 val accs = d.socialAccounts.filter { it.id in p.accountIds }
                 Text((if (accs.isNotEmpty()) accs.joinToString(", ") { "${it.platform} ${it.handle}" }
                       else p.platforms.joinToString(", ")) +
                     " · ${fmtDateTime(p.epochMillis)} · " +
                     (d.brands.firstOrNull { it.id == p.brandId }?.name ?: "") +
                     (if (p.mediaUris.isNotEmpty()) " · ${p.mediaUris.size} media" else ""),
-                    color = Muted, fontSize = 11.sp)
+                    color = MutedOnBlack, fontSize = 13.sp, lineHeight = 17.sp)
             }
-            Text(p.status, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                color = if (p.status == "Scheduled") Green else Green)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+                .padding(horizontal = 11.dp, vertical = 6.dp)) {
+                Text(p.status, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TrueBlack)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             if (p.status == "Needs approval")
@@ -1908,9 +2181,12 @@ fun ApprovalsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
     Screen("Approvals", onBack = { go(Sub.Composer(null)) }) {
         Text("Nothing publishes without your yes.", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Editing after approval sends a post back here automatically once publishing is connected.",
-            color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
-        if (pending.isEmpty()) Text("All clear — no approvals waiting.", color = Muted)
-        LazyColumn { items(pending) { p -> PostRow(d, p, update, go, toast) } }
+            color = Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 8.dp))
+        if (pending.isEmpty()) Text("All clear — no approvals waiting.", color = Muted, fontSize = 14.sp)
+        else Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
+            .background(TrueBlack).padding(horizontal = 16.dp, vertical = 16.dp)) {
+            LazyColumn { items(pending) { p -> PostRow(d, p, update, go, toast) } }
+        }
     }
 }
 
@@ -1931,9 +2207,9 @@ fun SeoScreen(d: AppData, back: () -> Unit) {
         if (sample) {
             SectionLabel("Sample data — not your real numbers")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CardBox(Modifier.weight(1f)) { Text("CLICKS · SAMPLE", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
+                CardBox(Modifier.weight(1f)) { Text("CLICKS · SAMPLE", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
                     Text("1,284", fontSize = 24.sp, fontWeight = FontWeight.SemiBold) }
-                CardBox(Modifier.weight(1f)) { Text("AVG POSITION · SAMPLE", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
+                CardBox(Modifier.weight(1f)) { Text("AVG POSITION · SAMPLE", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
                     Text("14.6", fontSize = 24.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -1956,7 +2232,7 @@ fun AnalyticsScreen(d: AppData, back: () -> Unit) {
         if (sample) {
             SectionLabel("Sample data — not your real numbers")
             CardBox(Modifier.fillMaxWidth()) {
-                Text("TOTAL REACH · SAMPLE", fontSize = 10.sp, color = Muted, fontWeight = FontWeight.Bold)
+                Text("TOTAL REACH · SAMPLE", fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold)
                 Text("48,210", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                 Text("Instagram 31k · Facebook 12k · WordPress 5k (sample)", color = Muted, fontSize = 12.sp)
             }
@@ -1987,7 +2263,7 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
                             Text(b.name, fontWeight = FontWeight.Bold)
                             Text("${b.website} · ${b.colorHex}", color = Muted, fontSize = 12.sp)
                         }
-                        if (b.id == d.activeBrandId) Text("ACTIVE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Green)
+                        if (b.id == d.activeBrandId) Text("ACTIVE", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Green)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                         PillButton("Use brand", Modifier.weight(1f), dark = b.id != d.activeBrandId) {
@@ -2064,7 +2340,7 @@ fun AutomationScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: (
                             name.startsWith("Approval") -> "Safety gate for every workflow"
                             name.startsWith("Weekly") -> "Search Console gaps → article ideas"
                             else -> "Re-queue your best post with a fresh caption"
-                        }, color = Muted, fontSize = 11.sp)
+                        }, color = Muted, fontSize = 12.sp)
                     }
                     Switch(on, { v -> update { it.copy(automation = it.automation + (name to v)) } })
                 }
@@ -2119,7 +2395,7 @@ fun AssetsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (Str
                             Icon(Icons.Filled.Close, "Remove", tint = Color.White,
                                 modifier = Modifier.background(TrueBlack.copy(alpha = 0.55f), CircleShape).padding(3.dp))
                         }
-                        Text(a.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                        Text(a.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White,
                             modifier = Modifier.align(Alignment.BottomStart)
                                 .background(TrueBlack.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp))
                     }
@@ -2242,7 +2518,7 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                     Text(cap.text, fontSize = 14.sp, color = Ink)
                     Spacer(Modifier.height(6.dp))
                     Text("${cap.platform} · ${cap.tone} · ${fmtDateTime(cap.createdAt)}",
-                        color = Muted, fontSize = 11.sp)
+                        color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton("Copy", Modifier.weight(1f), dark = false) {
@@ -2368,6 +2644,32 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                     updateStatus: String? = null, onCheckUpdate: () -> Unit = {}) {
     val providers = listOf("Google Gemini", "OpenAI", "FASHN AI", "Replicate")
     var expandedProvider by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var pendingImport by remember { mutableStateOf<AppData?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            try {
+                val json = Store.backupEncode(d, BuildConfig.VERSION_NAME, System.currentTimeMillis())
+                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                toast("Backup exported — keep the file private")
+            } catch (e: Exception) { toast("Export failed: ${e.message}") }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.readText() ?: ""
+                val parsed = Store.backupDecode(text)
+                if (parsed == null) toast("That file is not a DigitalRoom backup — nothing changed")
+                else pendingImport = parsed
+            } catch (e: Exception) {
+                toast("Could not read that file — nothing changed")
+            }
+        }
+    }
     Screen("Workspace") {
         LazyColumn {
             item {
@@ -2416,6 +2718,27 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             item {
                 Text("Keys are stored only on this phone in this build (app-private storage), are sent only to the provider's official API, and are never shown again in full or logged. Before public release they move to encrypted storage + your backend vault. Never share a key in chat.",
                     color = Muted, fontSize = 12.sp)
+                SectionLabel("Backup")
+                Text("Export everything — brands, websites, drafts, posts, accounts, " +
+                    "saved captions, API keys and settings — into one file. Import it on a " +
+                    "new phone or after reinstalling to get it all back.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("⚠ The backup file contains your API keys and WordPress passwords. " +
+                    "Keep it private — never share it with anyone.",
+                    color = Ink, fontSize = 13.sp, lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton("Export backup", Modifier.weight(1f)) {
+                        val name = "digitalroom-backup-" +
+                            SimpleDateFormat("yyyyMMdd", Locale.US).format(Date()) + ".json"
+                        exportLauncher.launch(name)
+                    }
+                    PillButton("Import backup", Modifier.weight(1f), dark = false) {
+                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }
+                }
                 SectionLabel("App updates")
                 Text("Current version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
@@ -2433,10 +2756,35 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 Text("The app checks GitHub Releases automatically on launch. When a newer release is published, it shows the feature list, downloads the APK, and opens the installer — updates install over the old app, no uninstall, no data loss.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
-                Text("DigitalRoom ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp)
+                Text("DigitalRoom ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+    pendingImport?.let { imp ->
+        AlertDialog(onDismissRequest = { pendingImport = null }, containerColor = Card,
+            title = { Text("Import this backup?", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text("This replaces ALL current app data with the backup:\n\n" +
+                    "• ${imp.brands.size} brands\n" +
+                    "• ${imp.wpSites.size} websites\n" +
+                    "• ${imp.drafts.size} drafts\n" +
+                    "• ${imp.posts.size} scheduled posts\n" +
+                    "• ${imp.socialAccounts.size} social accounts\n" +
+                    "• ${imp.savedCaptions.size} saved captions\n" +
+                    "• ${imp.apiKeys.count { it.value.isNotBlank() }} API keys",
+                    fontSize = 14.sp, lineHeight = 20.sp, color = Ink)
+            },
+            confirmButton = {
+                PillButton("Replace my data") {
+                    update { imp }; pendingImport = null
+                    toast("Backup imported — welcome back")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) {
+                    Text("Cancel", color = Ink, fontWeight = FontWeight.Bold) }
+            })
     }
 }
 
@@ -2528,7 +2876,7 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                 .background(if (connected) Lime else Soft)
                 .padding(horizontal = 10.dp, vertical = 5.dp)) {
                 Text(if (connected) "Connected" else "Not connected",
-                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     color = if (connected) TrueBlack else Muted) }
             Spacer(Modifier.width(10.dp))
             Box(Modifier.size(32.dp).clip(CircleShape).background(Soft), Alignment.Center) {
@@ -2545,7 +2893,7 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                         else -> "Not connected — paste your key and tap Save key"
                     },
                     color = if (connected && key.trim() == savedKey) Green else Muted,
-                    fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                    fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Save key", Modifier.weight(1f)) { if (busy == null) saveKeyFlow() }
@@ -2564,7 +2912,7 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                 } else {
                     Text("FASHN has no zero-cost test endpoint — your key is verified at first try-on generation. " +
                         "Model selection for FASHN arrives with the backend.",
-                        color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 }
                 status?.let { st ->
                     Spacer(Modifier.height(10.dp))
@@ -2573,7 +2921,7 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                 }
                 if (canList) {
                     Spacer(Modifier.height(14.dp))
-                    Text("Selected model", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Muted)
+                    Text("Selected model", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Muted)
                     Spacer(Modifier.height(6.dp))
                     ExposedDropdownMenuBox(expanded = menuOpen, onExpandedChange = { menuOpen = it }) {
                         OutlinedTextField(

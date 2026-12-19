@@ -1,6 +1,7 @@
 package com.digitalroom.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,7 +18,9 @@ class StoreTest {
 
     @Test fun defaultDataHasStarterBrandsAndApprovalMode() {
         val d = AppData()
-        assertEquals(3, d.brands.size)
+        // Fresh installs: one generic brand, no sample brand names.
+        assertEquals(1, d.brands.size)
+        assertEquals("My Brand", d.activeBrand.name)
         assertEquals("Approval", d.publishingMode)
         assertTrue(d.blogTemplateEnabled)
     }
@@ -51,5 +54,34 @@ class MarkdownHtmlTest {
         assertTrue(html.contains("<strong>world</strong>"))
         assertTrue(html.contains("<li>one</li>"))
         assertTrue(html.contains("<li>first</li>"))
+    }
+}
+
+class BackupTest {
+    @Test fun backupRoundTripPreservesData() {
+        val d = AppData(
+            brands = listOf(Brand("x", "Acme", "acme.com", "#000000")),
+            apiKeys = mapOf("Google Gemini" to "key-123"),
+            wpSites = listOf(WpSite("w1", "Acme", "https://acme.com", "admin", "pw")),
+            savedCaptions = listOf(SavedCaption("c1", "Hello", "Instagram", "Fun", "x", 42L))
+        )
+        val json = Store.backupEncode(d, "0.4.1", 123456789L)
+        val back = Store.backupDecode(json)
+        assertEquals("Acme", back?.brands?.first()?.name)
+        assertEquals("key-123", back?.apiKeys?.get("Google Gemini"))
+        assertEquals(1, back?.wpSites?.size)
+        assertEquals("Hello", back?.savedCaptions?.first()?.text)
+    }
+
+    @Test fun plainOlderAppDataJsonImports() {
+        val back = Store.backupDecode("""{"brands":[],"apiKeys":{"OpenAI":"k"}}""")
+        assertEquals("k", back?.apiKeys?.get("OpenAI"))
+        assertEquals("My Brand", back?.activeBrand?.name)
+    }
+
+    @Test fun invalidBackupRejected() {
+        assertNull(Store.backupDecode("not json"))
+        assertNull(Store.backupDecode("""{"hello":"world"}"""))
+        assertNull(Store.backupDecode("""{"app":"Other","data":{}}"""))
     }
 }

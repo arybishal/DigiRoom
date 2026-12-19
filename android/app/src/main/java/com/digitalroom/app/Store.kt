@@ -43,11 +43,9 @@ data class SavedCaption(
 data class AssetItem(val id: String, val uri: String, val label: String)
 
 data class AppData(
-    val brands: List<Brand> = listOf(
-        Brand("b1", "ButtonBlank", "buttonblank.com", "#506930"),
-        Brand("b2", "DinosaursFacts", "dinosaursfacts.com", "#1F4D2E"),
-        Brand("b3", "BestFreePDFTools", "bestfreepdftools.com", "#0A0A0A")
-    ),
+    // Fresh installs start with one generic brand — no sample brand names.
+    // Existing saved brand data is never touched by this default.
+    val brands: List<Brand> = listOf(Brand("b1", "My Brand", "", "#0A0A0A")),
     val activeBrandId: String = "b1",
     val rules: List<Rule> = listOf(
         Rule("r1", "Simple English, short sentences. No academic words.", "Brand", true),
@@ -81,7 +79,8 @@ data class AppData(
         "Repurpose top post after 30 days" to false
     )
 ) {
-    val activeBrand: Brand get() = brands.firstOrNull { it.id == activeBrandId } ?: brands.first()
+    val activeBrand: Brand get() = brands.firstOrNull { it.id == activeBrandId }
+        ?: brands.firstOrNull() ?: Brand("b1", "My Brand", "", "#0A0A0A")
 }
 
 object Store {
@@ -134,6 +133,30 @@ object Store {
             put("brandId", it.brandId); put("createdAt", it.createdAt) }) } })
         put("automation", JSONObject(d.automation))
     }
+
+    /** Backup file: metadata wrapper around the normal AppData JSON. */
+    fun backupEncode(d: AppData, version: String, exportedAt: Long): String =
+        JSONObject().apply {
+            put("app", "DigitalRoom"); put("type", "backup")
+            put("version", version); put("exportedAt", exportedAt)
+            put("data", encode(d))
+        }.toString(2)
+
+    /**
+     * Parse a backup file. Accepts the wrapped format and plain older
+     * AppData JSON (missing new fields get decode defaults).
+     * Returns null for anything that is not a DigitalRoom backup.
+     */
+    fun backupDecode(text: String): AppData? = try {
+        val o = JSONObject(text)
+        val inner = o.optJSONObject("data")
+        when {
+            inner != null && o.optString("app") == "DigitalRoom" -> decode(inner)
+            inner != null -> null
+            o.has("brands") || o.has("apiKeys") || o.has("drafts") || o.has("wpSites") -> decode(o)
+            else -> null
+        }
+    } catch (e: Exception) { null }
 
     fun decode(o: JSONObject): AppData {
         fun arr(name: String): JSONArray = o.optJSONArray(name) ?: JSONArray()

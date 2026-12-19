@@ -1,6 +1,6 @@
 # DigitalRoom Design System
 
-**Version 3.0 — Lime / Black / Off-White** (app v0.4.0, 2026-12-19)
+**Version 3.1 — Lime / Black / Off-White** (app v0.4.1, 2026-12-19)
 
 Replaces the v2 "anime" system (yellow `#FFD400`, 2dp black outlines, hard
 offset shadows, sticker labels). v3.0 is a direct adaptation of the user's
@@ -11,6 +11,21 @@ a full-width lime CTA. This document records the analysis of that reference and
 exactly how each pattern maps onto DigitalRoom.
 
 ---
+
+## v3.1 changes (v0.4.1, from user screenshot feedback)
+
+- **Home is always black** (`#0A0A0A`) in both themes, exactly like reference
+  screen 1: olive bolt circle, charcoal grid/bell circles (lime dot), lime
+  avatar circle, muted-white greeting + large white user name (never a brand
+  name; no brand chips on Home — brand switching lives in Workspace).
+- **Readability floor:** muted text `#4A4A4A` on light, `#C4C4C4` on
+  black/charcoal; body text ≥14sp, labels ≥12sp semibold, no 10–11sp text.
+- **List pattern applied:** Calendar/Approvals use light header + black
+  rounded sheet + charcoal cards + white text + lime status pills
+  (reference screen 2).
+- **AI chat popup:** floating lime chat button above the pill nav on main
+  tabs; black bottom sheet, lime user bubbles, charcoal AI bubbles, starter
+  chips, honest no-key state. Uses the user's provider/model/key.
 
 ## 1. Reference analysis
 
