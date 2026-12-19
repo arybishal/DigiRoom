@@ -59,7 +59,8 @@ and approval before anything goes live.
   scraping), Client Reports (real activity counts, share text/PDF) and
   Invoice/Quotation Maker (tax/discount totals, PDF share).
 - **AI providers (BYOK)** — collapsible provider cards in Workspace: tap to
-  open, paste your Gemini / OpenAI / Replicate key, **Save key** (models load
+  open, paste your Gemini / OpenAI / **Groq / OpenRouter / OpenCode (Zen)** /
+  Replicate key, **Save key** (models load
   automatically, latest 8 shown), pick a model and the card closes itself.
   **Test API** and manual model entry included. FASHN key field for fashion
   try-on. Connected status is shown on each collapsed card.
@@ -69,20 +70,44 @@ and approval before anything goes live.
   (site URL, username, WordPress **Application Password**), test connection,
   then publish articles from Content Studio to a selected site (Draft or live,
   with confirm dialog).
-- **Social Composer + Calendar + Approvals** — **Add account** for multiple
-  accounts (Instagram, Facebook, TikTok, YouTube, Threads, LinkedIn,
-  Pinterest, X), multi-select where to post, caption + photo/video upload,
-  **Post now** (share sheet into the platform app) or **Schedule** (Calendar
-  queue), approval queue, and in-app **How to connect accounts** guides per
-  platform. Direct API posting arrives with the backend OAuth phase — see
+- **Social accounts (Workspace settings only, v0.7)** — connect Instagram,
+  Facebook, TikTok, YouTube, Threads, LinkedIn, Pinterest and X with their
+  **real API credentials** (Page ID + token, IG ID + token, OAuth refresh
+  token, API keys…), per-platform forms with required-field validation and a
+  read-only **Test connection**. Username alone never counts as connected;
+  old username-only accounts show **Setup incomplete** until credentials are
+  added. Step-by-step **How to connect** guides live with the accounts.
+- **Social Composer + Calendar + Approvals** — post/schedule only: pick
+  connected accounts (platform icons shown), caption with **AI generate /
+  improve / hashtags**, photo/video upload, per-platform CTA options
+  (Facebook link + CTA button, Instagram first comment, TikTok
+  title/privacy/duet/stitch, YouTube title/description/tags/visibility, X
+  link, LinkedIn link, Pinterest title/link, Threads reply control),
+  **Post now** or **Schedule**. Facebook Page text/link posts publish
+  directly by API; other platforms use the share sheet until their
+  media-upload + backend OAuth phase — see
   [docs-v2/SOCIAL_MEDIA_INTEGRATIONS.md](docs-v2/SOCIAL_MEDIA_INTEGRATIONS.md).
   Publishing modes: Manual / Approval / Automatic.
+- **Back button** — one step back through screens, tab → Home, Home → exit.
+- **Background Remover (v0.7)** — Tools → AI Studio: pick a photo, on-device
+  ML Kit subject segmentation removes the background (small model downloads
+  via Google Play services on first use, then offline; no API key). Preview
+  on checkerboard, choose transparent/white/black/indigo/custom color, save
+  PNG to gallery, share, save to Assets, or send straight to Social Composer.
+- **Workspace = settings only** — AI providers, Social accounts, Websites,
+  theme, publishing mode, Backup and App updates. Brands, Writing Rules,
+  Approvals, Automation and Hashtag Generator live in Tools (no duplicates).
 - **Brands, Automation, Assets** — brand kit colours, workflow toggles with an
   approval gate, image asset library.
-- **Lime / black / off-white UI** (design system v3.0) — Plus Jakarta Sans,
-  borderless rounded bento cards, lime hero metric card, floating dark pill
-  navigation with a lime active pill, circular icon buttons.
-  **Light / Dark / System** themes.
+- **Minimalist professional UI** (design system v4.0) — off-white surfaces,
+  deep ink text, one indigo accent (#4F46E5), Plus Jakarta Sans, subtle
+  borders, indigo gradient Home hero, floating pill navigation with a
+  liquid water-bubble animation (Home/Workspace icon-only).
+  **Light / Dark / System** themes, 120Hz display mode requested.
+- **Onboarding** — 4 swipeable showcase slides on first open only.
+- **Settings extras** — delete a saved API key per provider, full app
+  reset (with backup warning), and an in-app log viewer (last in Settings;
+  secrets are never logged).
 - **Auto-update** — checks GitHub Releases on launch, shows the new version's
   feature list, downloads and installs over the old app (no uninstall, no
   data loss). See [UPDATE_GUIDE.md](UPDATE_GUIDE.md).

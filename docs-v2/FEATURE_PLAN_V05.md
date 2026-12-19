@@ -1,6 +1,6 @@
 # DigiRoom Feature Plan — 30 Features, No Duplicates (v0.5 → v0.7)
 
-Status: **v0.5.0 implemented 2026-12-19** (12 features: #1 #2 #6 #7 #9 #10 #13 #15 #16 #21 #27 #29 + scaffold/registry/search/favourites). **v0.6.0 "Plan & sell" implemented 2026-12-19** (11 features: #3 Calendar Pro, #4 Bulk Schedule + CSV, #5 Post Preview, #8 Trends, #11 SEO Toolkit, #12 Keywords, #14 Landing Page, #17 UTM + QR via ZXing core, #18 Competitors, #19 Reports, #20 Invoices; new `PlanSell.kt`, AppData fields trends/keywordPlans/competitors/utmLinks/invoices). v0.7.0 still planned.
+Status: **v0.5.0 implemented 2026-12-19** (12 features: #1 #2 #6 #7 #9 #10 #13 #15 #16 #21 #27 #29 + scaffold/registry/search/favourites). **v0.6.0 "Plan & sell" implemented 2026-12-19** (11 features: #3 Calendar Pro, #4 Bulk Schedule + CSV, #5 Post Preview, #8 Trends, #11 SEO Toolkit, #12 Keywords, #14 Landing Page, #17 UTM + QR via ZXing core, #18 Competitors, #19 Reports, #20 Invoices; new `PlanSell.kt`, AppData fields trends/keywordPlans/competitors/utmLinks/invoices). **v0.7.0 shipped user-requested changes instead** (back-stack fix, Groq/OpenRouter/OpenCode providers, social icons, social accounts moved to Workspace settings with real API credential forms + test connection, Composer = post/schedule only with per-platform CTA). The planned AI-power batch moves to **v0.8.0**.
 Baseline audited: v0.4.1 (`versionCode 5`), `MainActivity.kt` (~2,967 lines,
 all screens), `Store.kt` (AppData + JSON encode/decode + backup),
 `Ai.kt` (text/image generation, WordPress), `Update.kt`, README, docs-v2.
@@ -152,7 +152,7 @@ Rationale: planning/billing layer on top of v0.5 content; introduces file
 import (CSV) and export (report/invoice) and QR — all doable on-device
 (§6). Preview makes Composer trustworthy before direct posting exists.
 
-### v0.7.0 — "AI power" (media + automation)
+### v0.8.0 — "AI power" (media + automation) — moved from v0.7.0
 **#22 Model Arena, #23 Image Studio Pro, #24 Thumbnails, #25 Product
 Enhancer, #26 Voice to Content, #28 Cost Tracker, #30 Automation Recipes.**
 Rationale: image/voice/arena need the most care (provider variance, mic
@@ -161,7 +161,7 @@ callers exist; automation last because recipes orchestrate the tools built
 in v0.5–0.6 and need notification/scheduling decisions (§6). Direct social
 API posting (backend OAuth) remains its own separate phase after this.
 
-Each release: versionName bump (0.5.0/0.6.0/0.7.0), versionCode +1,
+Each release: versionName bump (0.5.0/0.6.0/0.7.0 user changes/0.8.0), versionCode +1,
 `DigitalRoom_V<version>.apk`, GitHub release + PC sync, README/DESIGN_SYSTEM
 updated, tests green before ship.
 
@@ -286,7 +286,7 @@ Per release, before build:
 ## 8. Summary
 
 - **20 new, 10 upgrades, 0 duplicates/already-exists.**
-- v0.5.0 Create faster (12) → v0.6.0 Plan & sell (11) → v0.7.0 AI power (7).
+- v0.5.0 Create faster (12) → v0.6.0 Plan & sell (11) → v0.7.0 user-requested fixes/providers/social settings → v0.8.0 AI power (7).
 - One tool registry + categories + search + pinned favourites keeps 40+
   destinations navigable in the existing 5-tab shell.
 - One snippets store + one AI-tool scaffold + one Image Studio prevent

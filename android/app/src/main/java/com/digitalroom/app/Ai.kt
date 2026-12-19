@@ -23,6 +23,40 @@ object Ai {
 
     private data class HttpResp(val code: Int, val body: String)
 
+    /**
+     * OpenAI-compatible text providers (verified official endpoints, Dec 2026):
+     * OpenAI api.openai.com/v1; Groq api.groq.com/openai/v1 (console.groq.com/docs/openai);
+     * OpenRouter openrouter.ai/api/v1 (models list is public, chat needs Bearer key);
+     * OpenCode Zen opencode.ai/zen/v1 unified chat/completions (beta; some models are
+     * native Anthropic/Gemini/Responses-only, unified endpoint covers chat models).
+     * All: GET {base}/models + POST {base}/chat/completions, Authorization: Bearer.
+     */
+    val OPENAI_COMPATIBLE: Map<String, String> = mapOf(
+        "OpenAI" to "https://api.openai.com/v1",
+        "Groq" to "https://api.groq.com/openai/v1",
+        "OpenRouter" to "https://openrouter.ai/api/v1",
+        "OpenCode" to "https://opencode.ai/zen/v1"
+    )
+    val TEXT_PROVIDERS = listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode")
+
+    /** Latest-8 curation for OpenAI-compatible model lists. */
+    internal fun curateCompatModels(provider: String, ids: List<String>,
+                                    created: Map<String, Long> = emptyMap()): List<String> {
+        val junk = listOf("whisper", "tts", "embedding", "moderation", "guard",
+            "transcribe", "audio", "realtime", "image", "video", "speech")
+        val clean = ids.filter { it.isNotBlank() && junk.none { j -> it.lowercase().contains(j) } }
+            .distinct()
+        return when (provider) {
+            "OpenAI" -> curateOpenAiModels(clean.filter { id ->
+                id.startsWith("gpt-") || id.startsWith("chatgpt-") ||
+                    Regex("^o[0-9]").containsMatchIn(id) }.ifEmpty { clean })
+            // OpenRouter catalog is huge: newest by created timestamp first.
+            "OpenRouter" -> clean.sortedByDescending { created[it] ?: 0L }.take(8)
+            // Groq/OpenCode return a curated list; keep API order.
+            else -> clean.take(8)
+        }
+    }
+
     private fun http(
         url: String,
         method: String = "GET",
@@ -104,21 +138,20 @@ object Ai {
                     }
                     Result.Ok(curateGeminiModels(names.filter { it.isNotBlank() }))
                 }
-                "OpenAI" -> {
-                    val r = http(
-                        "https://api.openai.com/v1/models",
-                        headers = mapOf("Authorization" to "Bearer ${apiKey.trim()}")
-                    )
+                in OPENAI_COMPATIBLE -> {
+                    val base = OPENAI_COMPATIBLE.getValue(provider)
+                    val r = http("$base/models",
+                        headers = mapOf("Authorization" to "Bearer ${apiKey.trim()}"))
                     if (r.code !in 200..299) return@call Result.Err(friendlyError(provider, r.code, r.body))
                     val data = JSONObject(r.body).optJSONArray("data") ?: JSONArray()
-                    val ids = (0 until data.length()).map { data.getJSONObject(it).optString("id") }
-                    val chat = ids.filter { id ->
-                        (id.startsWith("gpt-") || id.startsWith("chatgpt-") ||
-                            Regex("^o[0-9]").containsMatchIn(id)) &&
-                            listOf("audio", "realtime", "image", "tts", "whisper", "embedding",
-                                "moderation", "transcribe", "search").none { id.contains(it) }
+                    val ids = mutableListOf<String>(); val created = mutableMapOf<String, Long>()
+                    for (i in 0 until data.length()) {
+                        val m = data.getJSONObject(i); val id = m.optString("id")
+                        if (id.isNotBlank()) { ids.add(id); created[id] = m.optLong("created") }
                     }
-                    Result.Ok(curateOpenAiModels(chat.ifEmpty { ids }))
+                    val curated = curateCompatModels(provider, ids, created)
+                    if (curated.isEmpty()) Result.Err("$provider returned no chat models for this key.")
+                    else Result.Ok(curated)
                 }
                 "Replicate" -> {
                     val r = http(
@@ -220,7 +253,8 @@ object Ai {
                     if (text.isBlank()) Result.Err("Gemini returned an empty response. Try Regenerate.")
                     else Result.Ok(text.trim())
                 }
-                "OpenAI" -> {
+                in OPENAI_COMPATIBLE -> {
+                    val base = OPENAI_COMPATIBLE.getValue(provider)
                     val body = JSONObject().apply {
                         put("model", model.trim())
                         put("messages", JSONArray()
@@ -229,20 +263,19 @@ object Ai {
                             .put(JSONObject().put("role", "user").put("content", prompt)))
                         put("temperature", 0.8)
                     }.toString()
-                    val r = http(
-                        "https://api.openai.com/v1/chat/completions",
-                        method = "POST",
+                    val r = http("$base/chat/completions", method = "POST",
                         headers = mapOf("Authorization" to "Bearer ${apiKey.trim()}"),
-                        jsonBody = body
-                    )
+                        jsonBody = body)
                     if (r.code !in 200..299) return@call Result.Err(friendlyError(provider, r.code, r.body))
-                    val text = JSONObject(r.body).optJSONArray("choices")
-                        ?.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: ""
-                    if (text.isBlank()) Result.Err("OpenAI returned an empty response. Try Regenerate.")
+                    val msg = JSONObject(r.body).optJSONArray("choices")
+                        ?.optJSONObject(0)?.optJSONObject("message")
+                    var text = msg?.optString("content") ?: ""
+                    if (text.isBlank()) text = msg?.optString("reasoning_content") ?: ""
+                    if (text.isBlank()) Result.Err("$provider returned an empty response. Try Regenerate.")
                     else Result.Ok(text.trim())
                 }
-                else -> Result.Err("Text generation is available with Gemini or OpenAI. " +
-                    "Choose one as your default text provider in Workspace.")
+                else -> Result.Err("Text generation is available with Gemini, OpenAI, Groq, " +
+                    "OpenRouter or OpenCode. Choose one as your default text provider in Workspace.")
             }
         }
     }

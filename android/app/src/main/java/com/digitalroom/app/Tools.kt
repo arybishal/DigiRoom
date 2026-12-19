@@ -205,7 +205,7 @@ val ToolRegistry: List<ToolDef> = listOf(
     // Social
     ToolDef("caption", "Caption Gen", Icons.Filled.ChatBubble, "Social", "caption post instagram", Sub.CaptionGen),
     ToolDef("hooks", "Hooks", Icons.Filled.Bolt, "Social", "hook viral first line reel tiktok", Sub.Hooks),
-    ToolDef("hashtag", "Hashtags", Icons.Filled.Tag, "Social", "hashtag bank tags", Sub.Hashtag),
+    ToolDef("hashtag", "Hashtags", Icons.Filled.Tag, "Social", "hashtag generator bank tags", Sub.Hashtag),
     ToolDef("composer", "Social Post", Icons.Filled.Share, "Social", "composer schedule post accounts", Sub.Composer(null)),
     ToolDef("calendar", "Calendar", Icons.Filled.DateRange, "Social", "calendar schedule queue", tab = Tab.Calendar),
     ToolDef("approvals", "Approvals", Icons.Filled.CheckCircle, "Social", "approval review", Sub.Approvals),
@@ -236,9 +236,10 @@ val ToolRegistry: List<ToolDef> = listOf(
     ToolDef("image", "AI Image", Icons.Filled.Image, "AI Studio", "image generate poster thumbnail", Sub.ImageStudio),
     ToolDef("fashion", "Fashion", Icons.Filled.Checkroom, "AI Studio", "fashion try on garment", Sub.Fashion),
     ToolDef("prompts", "Prompts", Icons.Filled.Psychology, "AI Studio", "prompt library ai", Sub.PromptLibrary),
+    ToolDef("bgremover", "BG Remover", Icons.Filled.ContentCut, "AI Studio", "background remover transparent cutout photo erase bg", Sub.BgRemover),
     // Manage
     ToolDef("brands", "Brands", Icons.Filled.Business, "Manage", "brand voice audience", Sub.Brands),
-    ToolDef("rules", "Rules", Icons.Filled.Rule, "Manage", "rules writing", Sub.Rules),
+    ToolDef("rules", "Writing Rules", Icons.Filled.Rule, "Manage", "rules writing expert blog", Sub.Rules),
     ToolDef("websites", "Websites", Icons.Filled.Language, "Manage", "wordpress website", Sub.Websites),
     ToolDef("assets", "Assets", Icons.Filled.PhotoLibrary, "Manage", "assets media images", tab = Tab.Assets),
     ToolDef("automation", "Automation", Icons.Filled.AutoMode, "Manage", "automation workflow", Sub.Automation),

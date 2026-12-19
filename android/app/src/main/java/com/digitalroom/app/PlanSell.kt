@@ -307,7 +307,7 @@ fun writePdf(context: Context, fileName: String, title: String, body: String): F
     val pageW = 595; val pageH = 842; val margin = 48f
     val titlePaint = Paint().apply { textSize = 20f; isFakeBoldText = true; color = 0xFF0A0A0A.toInt() }
     val bodyPaint = Paint().apply { textSize = 12.5f; color = 0xFF1E1E1E.toInt() }
-    val limePaint = Paint().apply { color = 0xFFE2FF41.toInt() }
+    val limePaint = Paint().apply { color = 0xFF4F46E5.toInt() }
     val maxWidth = pageW - margin * 2
     val lines = mutableListOf<String>()
     body.lines().forEach { raw ->
@@ -523,7 +523,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         IconButton(onClick = { shift(-1) }) {
                             Icon(Icons.Filled.ChevronLeft, "Previous", tint = Color.White) }
                         TextButton(onClick = { cursor = today; selectedDay = today }) {
-                            Text("Today", color = Lime, fontWeight = FontWeight.SemiBold) }
+                            Text("Today", color = Accent, fontWeight = FontWeight.SemiBold) }
                         IconButton(onClick = { shift(1) }) {
                             Icon(Icons.Filled.ChevronRight, "Next", tint = Color.White) }
                     }
@@ -555,16 +555,16 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                         val isToday = sameDay(dayMs, today)
                                         Column(
                                             Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                                                .background(if (isSel) Lime else Charcoal)
+                                                .background(if (isSel) Accent else Charcoal)
                                                 .clickable { selectedDay = dayMs }
                                                 .padding(vertical = 7.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text("$day", fontSize = 14.sp,
                                                 fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                                color = if (isSel) TrueBlack else Color.White)
+                                                color = if (isSel) OnAccent else Color.White)
                                             Text(if (count > 0) "●".repeat(count.coerceAtMost(3)) else " ",
                                                 fontSize = 8.sp, lineHeight = 10.sp,
-                                                color = if (isSel) TrueBlack else Lime)
+                                                color = if (isSel) OnAccent else Accent)
                                         }
                                     }
                                 }
@@ -594,7 +594,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(SimpleDateFormat("EEE d MMM", Locale.getDefault())
                                     .format(Date(dayMs)),
-                                    color = if (sameDay(dayMs, today)) Lime else Color.White,
+                                    color = if (sameDay(dayMs, today)) Accent else Color.White,
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f))
                                 Text("${dayPosts.size} post(s)", color = MutedOnBlack, fontSize = 12.sp)
@@ -627,7 +627,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         Spacer(Modifier.height(10.dp))
                         SOCIAL_PLATFORMS.forEach { platform ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Text(platform, color = Lime, fontSize = 13.sp,
+                                Text(platform, color = Accent, fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold, modifier = Modifier.width(96.dp))
                                 Text(bestTimes(platform).joinToString(" · "),
                                     color = Color.White, fontSize = 13.sp, lineHeight = 17.sp,
@@ -758,16 +758,26 @@ fun BulkScheduleScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 }
                 SectionLabel("Accounts for these posts")
                 if (d.socialAccounts.isEmpty()) {
-                    Text("No accounts yet — add accounts in Social Composer first, or queue " +
-                        "with platform names only from the CSV.",
+                    Text("No accounts yet — connect accounts in Workspace → Social accounts, " +
+                        "or queue with platform names only from the CSV.",
                         color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 } else {
                     Row(Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         d.socialAccounts.forEach { acc ->
-                            Chip("${acc.platform} ${acc.handle}", acc.id in selectedAccounts) {
-                                selectedAccounts = if (acc.id in selectedAccounts)
-                                    selectedAccounts - acc.id else selectedAccounts + acc.id
+                            Row(Modifier.clip(RoundedCornerShape(50))
+                                .background(if (acc.id in selectedAccounts) Accent else Soft)
+                                .clickable {
+                                    selectedAccounts = if (acc.id in selectedAccounts)
+                                        selectedAccounts - acc.id else selectedAccounts + acc.id
+                                }
+                                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                PlatformIcon(acc.platform, 26)
+                                Spacer(Modifier.width(8.dp))
+                                Text("${acc.platform} ${acc.handle}", fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (acc.id in selectedAccounts) OnAccent else Ink)
                             }
                         }
                     }
@@ -843,7 +853,7 @@ fun PostPreviewDialog(caption: String, mediaUris: List<String>, handle: String,
 @Composable
 private fun AvatarCircle(name: String, size: Int = 40) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(TrueBlack), Alignment.Center) {
-        Text(name.removePrefix("@").take(1).uppercase(), color = Lime,
+        Text(name.removePrefix("@").take(1).uppercase(), color = Accent,
             fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     }
 }
@@ -1716,10 +1726,10 @@ fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                 color = Muted, fontSize = 12.sp)
                         }
                         Box(Modifier.clip(RoundedCornerShape(50))
-                            .background(if (inv.status == "Paid") Lime else Soft)
+                            .background(if (inv.status == "Paid") Accent else Soft)
                             .padding(horizontal = 11.dp, vertical = 6.dp)) {
                             Text(inv.status, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                color = if (inv.status == "Paid") TrueBlack else Ink)
+                                color = if (inv.status == "Paid") OnAccent else Ink)
                         }
                     }
                     Text(money(totals.total, inv.currency), fontSize = 22.sp,

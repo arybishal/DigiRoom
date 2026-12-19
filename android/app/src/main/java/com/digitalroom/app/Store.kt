@@ -33,12 +33,19 @@ data class Post(
     val id: String, val caption: String, val platforms: List<String>, val brandId: String,
     val epochMillis: Long, val status: String, // Needs approval | Scheduled | Ready to post
     val accountIds: List<String> = emptyList(),
-    val mediaUris: List<String> = emptyList()
+    val mediaUris: List<String> = emptyList(),
+    // Per-platform composer fields, key = "Platform.field" (v0.7)
+    val platformFields: Map<String, String> = emptyMap()
 )
 
 data class SocialAccount(
     val id: String, val platform: String, val handle: String,
-    val brandId: String, val createdAt: Long
+    val brandId: String, val createdAt: Long,
+    // Real API credentials per platform spec (v0.7). Empty = legacy
+    // username-only account -> "Setup incomplete", never deleted.
+    val credentials: Map<String, String> = emptyMap(),
+    val testedAt: Long = 0, // last successful Test connection
+    val testedName: String = "" // name returned by the platform test
 )
 
 data class SavedCaption(
@@ -116,7 +123,7 @@ data class AppData(
     val publishingMode: String = "Approval", // Manual | Approval | Automatic
     val themeMode: String = "System", // Light | Dark | System
     val selectedModels: Map<String, String> = emptyMap(), // provider -> model name
-    val defaultTextProvider: String = "Google Gemini", // Google Gemini | OpenAI
+    val defaultTextProvider: String = "Google Gemini", // Gemini | OpenAI | Groq | OpenRouter | OpenCode
     val blogTemplateEnabled: Boolean = true,
     val templates: List<ArticleTemplate> = listOf(ArticleTemplate("expert", "Expert Blog Writer", "")),
     val selectedTemplateId: String = "expert",
@@ -124,6 +131,7 @@ data class AppData(
     val blogTemplateText: String = "", // empty = use bundled asset default
     val githubRepo: String = DEFAULT_GITHUB_REPO, // GitHub repo checked for auto-updates
     val autoUpdateCheck: Boolean = true,
+    val onboardingDone: Boolean = false,
     val socialAccounts: List<SocialAccount> = emptyList(),
     val savedCaptions: List<SavedCaption> = emptyList(),
     val savedSnippets: List<Snippet> = emptyList(),
@@ -177,7 +185,8 @@ object Store {
         put("posts", JSONArray().apply { d.posts.forEach { put(JSONObject().apply {
             put("id", it.id); put("caption", it.caption); put("platforms", JSONArray(it.platforms))
             put("brandId", it.brandId); put("epochMillis", it.epochMillis); put("status", it.status)
-            put("accountIds", JSONArray(it.accountIds)); put("mediaUris", JSONArray(it.mediaUris)) }) } })
+            put("accountIds", JSONArray(it.accountIds)); put("mediaUris", JSONArray(it.mediaUris))
+            put("platformFields", JSONObject(it.platformFields)) }) } })
         put("assets", JSONArray().apply { d.assets.forEach { put(JSONObject().apply {
             put("id", it.id); put("uri", it.uri); put("label", it.label) }) } })
         put("backendUrl", d.backendUrl)
@@ -190,9 +199,12 @@ object Store {
         put("blogTemplateText", d.blogTemplateText)
         put("githubRepo", d.githubRepo)
         put("autoUpdateCheck", d.autoUpdateCheck)
+        put("onboardingDone", d.onboardingDone)
         put("socialAccounts", JSONArray().apply { d.socialAccounts.forEach { put(JSONObject().apply {
             put("id", it.id); put("platform", it.platform); put("handle", it.handle)
-            put("brandId", it.brandId); put("createdAt", it.createdAt) }) } })
+            put("brandId", it.brandId); put("createdAt", it.createdAt)
+            put("credentials", JSONObject(it.credentials))
+            put("testedAt", it.testedAt); put("testedName", it.testedName) }) } })
         put("savedCaptions", JSONArray().apply { d.savedCaptions.forEach { put(JSONObject().apply {
             put("id", it.id); put("text", it.text); put("platform", it.platform); put("tone", it.tone)
             put("brandId", it.brandId); put("createdAt", it.createdAt)
@@ -236,7 +248,7 @@ object Store {
     fun backupEncode(d: AppData, version: String, exportedAt: Long): String =
         JSONObject().apply {
             put("app", "DigitalRoom"); put("type", "backup")
-            put("version", version); put("exportedAt", exportedAt); put("schema", 2)
+            put("version", version); put("exportedAt", exportedAt); put("schema", 3)
             put("data", encode(d))
         }.toString(2)
 
@@ -281,11 +293,16 @@ object Store {
             ArticleTemplate(r.getString("id"), r.optString("name"), r.optString("text")) }
         val wpSites = (0 until arr("wpSites").length()).map { val r = arr("wpSites").getJSONObject(it)
             WpSite(r.getString("id"), r.optString("name"), r.optString("url"), r.optString("username"), r.optString("appPassword")) }
+        fun strMapOf(o: JSONObject, name: String): Map<String, String> {
+            val m = o.optJSONObject(name) ?: return emptyMap()
+            return m.keys().asSequence().associateWith { m.optString(it) }
+        }
         val posts = (0 until arr("posts").length()).map { val r = arr("posts").getJSONObject(it)
             val pl = r.optJSONArray("platforms") ?: JSONArray()
             Post(r.getString("id"), r.optString("caption"), (0 until pl.length()).map { pl.getString(it) },
                 r.optString("brandId"), r.optLong("epochMillis"), r.optString("status", "Scheduled"),
-                strList(r, "accountIds"), strList(r, "mediaUris")) }
+                strList(r, "accountIds"), strList(r, "mediaUris"),
+                strMapOf(r, "platformFields")) }
         val assets = (0 until arr("assets").length()).map { val r = arr("assets").getJSONObject(it)
             AssetItem(r.getString("id"), r.getString("uri"), r.optString("label")) }
         fun strMap(name: String): Map<String, String> {
@@ -313,9 +330,12 @@ object Store {
             blogTemplateText = o.optString("blogTemplateText"),
             githubRepo = o.optString("githubRepo", DEFAULT_GITHUB_REPO).ifBlank { DEFAULT_GITHUB_REPO },
             autoUpdateCheck = o.optBoolean("autoUpdateCheck", true),
+            onboardingDone = o.optBoolean("onboardingDone", true),
             socialAccounts = (0 until arr("socialAccounts").length()).map { val r = arr("socialAccounts").getJSONObject(it)
                 SocialAccount(r.getString("id"), r.optString("platform"), r.optString("handle"),
-                    r.optString("brandId"), r.optLong("createdAt")) },
+                    r.optString("brandId"), r.optLong("createdAt"),
+                    strMapOf(r, "credentials"), r.optLong("testedAt"),
+                    r.optString("testedName")) },
             savedCaptions = (0 until arr("savedCaptions").length()).map { val r = arr("savedCaptions").getJSONObject(it)
                 SavedCaption(r.getString("id"), r.optString("text"), r.optString("platform"),
                     r.optString("tone"), r.optString("brandId"), r.optLong("createdAt"),

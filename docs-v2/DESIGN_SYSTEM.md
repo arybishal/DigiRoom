@@ -1,16 +1,52 @@
 # DigitalRoom Design System
 
-**Version 3.1 — Lime / Black / Off-White** (app v0.4.1, 2026-12-19)
+**Version 4.0 — Minimalist Professional Indigo** (app v0.7.0, 2026-12-19)
 
-Replaces the v2 "anime" system (yellow `#FFD400`, 2dp black outlines, hard
-offset shadows, sticker labels). v3.0 is a direct adaptation of the user's
-reference design: a CRM app shown in three screens — a dark home with a lime
-hero metric card and bento stat cards, a leads list on a black rounded sheet
-with filter chips, and a light deal-details screen with a progress stepper and
-a full-width lime CTA. This document records the analysis of that reference and
-exactly how each pattern maps onto DigitalRoom.
+User rejected the lime/black reference UI. v4.0 is a clean professional
+system: no yellow/lime anywhere in the UI (brand platform icon colors and
+the logo mark keep their own colors).
+
+## Palette
+- **Accent (one only): Indigo `#4F46E5`**, white text/icons on accent,
+  accent-soft `#EEF0FF` (light) / `#26264D` (dark) for icon circles + pills.
+- Ink `#111827`, Paper `#F7F7F8`, Card white, Soft `#F0F0F3`,
+  Hairline border `#E5E7EB`, Muted `#5B6472` (AA on white/paper).
+- Dark theme: Paper `#0E1116`, Card `#1F2430`, ink white, muted `#B6BCC8`.
+- Success green `#15803D`, danger `#DC2626` — semantic only, never decoration.
+
+## Principles
+- Generous whitespace, 8pt spacing rhythm, subtle 1dp hairline borders on
+  cards, radius 20-28, full pills for buttons/chips, no hard shadows.
+- Plus Jakarta Sans; display 38/28, title 20/17/15, body 15/14, labels 12-13
+  semibold. Contrast AA for body text.
+- Home: clean light surface, logo mark + greeting, indigo gradient hero
+  (white text), white stat cards + tile grids with accent-soft icon circles.
+- Floating pill nav (ink) with liquid water-bubble accent pill: spring
+  damping 0.58 / stiffness 150, stretch to ~1.6x with height squash,
+  Home + Workspace icon-only.
+- Motion: spring/physics everywhere (interruptible), button press scale
+  0.96, tile entrance fade+rise, tab fade/slide, onboarding pager.
+  Display requests highest refresh rate mode (up to 120Hz).
 
 ---
+
+## v4.0 changes (v0.7.0)
+- Full redesign above; onboarding (4 slides, first open only), delete saved
+  API key, app reset, in-app logs (last in Settings), 120Hz request.
+- Workspace is settings only (no duplicate tool entries).
+
+## v3.4 changes (v0.7.0 user-requested, superseded palette)
+- Back = one step back (sub-screen stack → tab → Home → exit); sheets and
+  dialogs dismiss first.
+- Platform icons everywhere accounts/platforms are listed: drawn colored
+  circles with glyphs (Instagram gradient ◎, Facebook blue f, TikTok ♪,
+  YouTube red ▶, Threads @, LinkedIn in, Pinterest P, X) — no image assets.
+- Social accounts live only in Workspace settings: icon + handle + status
+  pill (Setup incomplete = soft, Connected/Tested OK = lime), expandable
+  per-platform credential form, Test connection + Save.
+- Composer is post/schedule only: connected-account cards with icons,
+  AI caption assist chips, per-platform CTA cards with platform icon header.
+- AI providers add Groq / OpenRouter / OpenCode cards (same accordion).
 
 ## v3.3 changes (v0.6.0 "Plan & sell")
 - Calendar tab is Calendar Pro: Month (Monday-first grid, lime selected day,

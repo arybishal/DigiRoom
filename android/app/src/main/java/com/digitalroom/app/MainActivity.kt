@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,27 +62,29 @@ import java.util.Locale
 
 /**
  * App-wide dark state, set from the saved theme mode in DigitalRoomApp.
- * Design system v3.0 (docs-v2/DESIGN_SYSTEM.md): lime #E2FF41 on near-black /
- * off-white, Plus Jakarta Sans, radius 24-32 cards, full pills, circular icon
- * buttons, borderless soft surfaces. No outlines, no hard shadows.
- * Lime is only ever paired with black text/icons.
+ * Design system v4.0 (docs-v2/DESIGN_SYSTEM.md): minimalist professional —
+ * off-white surfaces, deep ink text, ONE refined indigo accent #4F46E5
+ * (white text on accent), Plus Jakarta Sans, generous whitespace, subtle
+ * borders, radius 20-28 cards, full pills, floating pill nav.
  */
 var IsDark by mutableStateOf(false)
-val Lime = Color(0xFFE2FF41)
-val TrueBlack = Color(0xFF0A0A0A)
-val Charcoal = Color(0xFF1E1E1E)
-val CharcoalSoft = Color(0xFF292929)
-val OliveCircle = Color(0xFF2F361C)
+val Accent = Color(0xFF4F46E5)
+val OnAccent = Color.White
+val AccentSoft: Color get() = if (IsDark) Color(0xFF26264D) else Color(0xFFEEF0FF)
+val TrueBlack = Color(0xFF111827)
+val Charcoal = Color(0xFF1F2430)
+val CharcoalSoft = Color(0xFF2B3140)
+val OliveCircle = Color(0xFFEEF0FF)
 val Ink: Color get() = if (IsDark) Color.White else TrueBlack
 val OnInk: Color get() = if (IsDark) TrueBlack else Color.White
-val Paper: Color get() = if (IsDark) TrueBlack else Color(0xFFF4F4F2)
+val Paper: Color get() = if (IsDark) Color(0xFF0E1116) else Color(0xFFF7F7F8)
 val Card: Color get() = if (IsDark) Charcoal else Color.White
-val Soft: Color get() = if (IsDark) CharcoalSoft else Color(0xFFECECE9)
-val Hairline: Color get() = if (IsDark) Color(0xFF2C2C2C) else Color(0xFFE7E7E4)
+val Soft: Color get() = if (IsDark) CharcoalSoft else Color(0xFFF0F0F3)
+val Hairline: Color get() = if (IsDark) Color(0xFF2A2F3A) else Color(0xFFE5E7EB)
 val Outline: Color get() = Hairline
-val Muted: Color get() = if (IsDark) Color(0xFFC4C4C4) else Color(0xFF4A4A4A)
-val MutedOnBlack = Color(0xFFC4C4C4)
-val Green: Color get() = if (IsDark) Lime else Color(0xFF4D7C0F)
+val Muted: Color get() = if (IsDark) Color(0xFFB6BCC8) else Color(0xFF5B6472)
+val MutedOnBlack = Color(0xFFB6BCC8)
+val Green: Color get() = if (IsDark) Color(0xFF4ADE80) else Color(0xFF15803D)
 
 val Jakarta = FontFamily(
     Font(R.font.plus_jakarta_sans_400, FontWeight.Normal),
@@ -117,8 +120,40 @@ val AppShapes = Shapes(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Request the highest refresh-rate display mode (up to 120Hz+) so
+        // spring animations are not capped at 60Hz on capable panels.
+        try {
+            @Suppress("DEPRECATION")
+            val display = windowManager.defaultDisplay
+            val current = display.mode
+            val best = display.supportedModes
+                .filter { it.physicalWidth == current.physicalWidth &&
+                    it.physicalHeight == current.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            if (best != null && best.refreshRate > current.refreshRate) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = best.modeId
+                }
+                AppLog.log("Display: requested ${best.refreshRate.toInt()}Hz mode")
+            }
+        } catch (e: Exception) {
+            AppLog.log("Display mode request failed: ${e.message}")
+        }
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            AppLog.log("Crash on ${thread.name}: ${error.javaClass.simpleName}: ${error.message}")
+            previous?.uncaughtException(thread, error)
+        }
+        AppLog.log("App started (v${BuildConfig.VERSION_NAME})")
         setContent { DigitalRoomApp() }
     }
+}
+
+/** Back behaviour: pop one sub-screen, else tab -> Home, else exit (no handler). */
+fun navBackAction(stackEmpty: Boolean, isHomeTab: Boolean): String = when {
+    !stackEmpty -> "pop"
+    !isHomeTab -> "home"
+    else -> "exit"
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -138,7 +173,8 @@ sealed interface Sub {
     data object Fashion : Sub
     data object ImageStudio : Sub
     data object Campaign : Sub
-    data class Composer(val postId: String?, val prefillCaption: String = "") : Sub
+    data class Composer(val postId: String?, val prefillCaption: String = "",
+                        val prefillMediaUri: String = "") : Sub
     data object Approvals : Sub
     data object Seo : Sub
     data object Analytics : Sub
@@ -163,6 +199,8 @@ sealed interface Sub {
     data object Competitors : Sub
     data object Reports : Sub
     data object Invoices : Sub
+    data object BgRemover : Sub
+    data object Logs : Sub
 }
 
 @Composable
@@ -171,7 +209,20 @@ fun DigitalRoomApp() {
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<AppData?>(null) }
     var tab by remember { mutableStateOf(Tab.Home) }
-    var sub by remember { mutableStateOf<Sub?>(null) }
+    // Proper back stack: back = one step back (sub-screen -> parent,
+    // tab -> Home, Home -> exit). Sheets/dialogs dismiss themselves first.
+    var subStack by remember { mutableStateOf<List<Sub>>(emptyList()) }
+    val sub: Sub? = subStack.lastOrNull()
+    fun navigate(next: Sub) {
+        if (subStack.lastOrNull() != next) subStack = subStack + next
+    }
+    fun back() {
+        when (navBackAction(subStack.isEmpty(), tab == Tab.Home)) {
+            "pop" -> subStack = subStack.dropLast(1)
+            "home" -> tab = Tab.Home
+        }
+    }
+    fun clearSub() { subStack = emptyList() }
     var showChat by remember { mutableStateOf(false) }
     val chatMessages = remember { mutableStateListOf<ChatMsg>() }
     val snackbar = remember { SnackbarHostState() }
@@ -193,7 +244,7 @@ fun DigitalRoomApp() {
         scope.launch { saveMutex.withLock { data?.let { Store.save(context, it) } } }
     }
     fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
-    BackHandler(enabled = sub != null) { sub = null }
+    BackHandler(enabled = subStack.isNotEmpty() || tab != Tab.Home) { back() }
 
     // ---- auto-update ----
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -205,7 +256,7 @@ fun DigitalRoomApp() {
         scope.launch {
             if (manual) updateStatus = "Checking for updates…"
             when (val r = Updater.check(DEFAULT_GITHUB_REPO)) {
-                is Updater.CheckResult.Available -> { updateInfo = r.info; updateStatus = null }
+                is Updater.CheckResult.Available -> { updateInfo = r.info; updateStatus = null; AppLog.log("Update available: ${r.info.versionName}") }
                 Updater.CheckResult.UpToDate ->
                     if (manual) updateStatus = "✓ You're on the latest version (${BuildConfig.VERSION_NAME})."
                 is Updater.CheckResult.Failed -> if (manual) updateStatus = r.message
@@ -214,44 +265,56 @@ fun DigitalRoomApp() {
     }
     LaunchedEffect(Unit) { if (d.autoUpdateCheck) checkUpdates(manual = false) }
 
+    if (!d.onboardingDone) {
+        MaterialTheme(colorScheme = lightColorScheme(
+            primary = Accent, onPrimary = OnAccent, background = Paper,
+            onBackground = Ink, surface = Card, onSurface = Ink),
+            typography = AppTypography, shapes = AppShapes) {
+            OnboardingScreen {
+                AppLog.log("Onboarding completed")
+                update { it.copy(onboardingDone = true) }
+            }
+        }
+        return
+    }
     val systemDark = isSystemInDarkTheme()
     val dark = when (d.themeMode) { "Dark" -> true; "Light" -> false; else -> systemDark }
     if (IsDark != dark) IsDark = dark
     MaterialTheme(colorScheme = if (dark) darkColorScheme(
-        primary = Lime, onPrimary = TrueBlack, primaryContainer = Lime, onPrimaryContainer = TrueBlack,
+        primary = Accent, onPrimary = OnAccent, primaryContainer = AccentSoft, onPrimaryContainer = Accent,
         secondary = Color.White, onSecondary = TrueBlack, secondaryContainer = CharcoalSoft, onSecondaryContainer = Color.White,
         background = Paper, onBackground = Ink, surface = Card, onSurface = Ink,
         surfaceVariant = Soft, onSurfaceVariant = Muted, outline = Hairline, outlineVariant = Hairline,
         inverseSurface = Color.White, inverseOnSurface = TrueBlack, inversePrimary = TrueBlack,
         error = Color(0xFFF2B8B5), onError = Color(0xFF601410)
     ) else lightColorScheme(
-        primary = Lime, onPrimary = TrueBlack, primaryContainer = Lime, onPrimaryContainer = TrueBlack,
+        primary = Accent, onPrimary = OnAccent, primaryContainer = AccentSoft, onPrimaryContainer = Accent,
         secondary = TrueBlack, onSecondary = Color.White, secondaryContainer = Soft, onSecondaryContainer = TrueBlack,
         background = Paper, onBackground = Ink, surface = Card, onSurface = Ink,
         surfaceVariant = Soft, onSurfaceVariant = Muted, outline = Hairline, outlineVariant = Hairline,
-        inverseSurface = TrueBlack, inverseOnSurface = Color.White, inversePrimary = Lime,
+        inverseSurface = TrueBlack, inverseOnSurface = Color.White, inversePrimary = Accent,
         error = Color(0xFFB3261E), onError = Color.White
     ), typography = AppTypography, shapes = AppShapes) {
 
-    val onHome = tab == Tab.Home && sub == null
+    val onHome = false // v4: Home uses the same clean Paper surface
     Scaffold(
         containerColor = if (onHome) TrueBlack else Paper,
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (sub == null) {
                 // AI chat popup button, floating above the pill nav.
-                Box(Modifier.size(58.dp).clip(CircleShape).background(Lime)
+                Box(Modifier.size(58.dp).clip(CircleShape).background(Accent)
                     .clickable { showChat = true }, Alignment.Center) {
                     Icon(Icons.Filled.ChatBubble, "Ask DigiRoom AI",
-                        tint = TrueBlack, modifier = Modifier.size(26.dp))
+                        tint = OnAccent, modifier = Modifier.size(26.dp))
                 }
             }
         },
         bottomBar = {
-            // Floating dark pill nav with sliding lime bubble (reference).
+            // Floating dark pill nav with sliding accent bubble (reference).
             Box(Modifier.fillMaxWidth().background(if (onHome) TrueBlack else Paper)
                 .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                BottomNav(tab, subActive = sub != null) { t -> tab = t; sub = null }
+                BottomNav(tab, subActive = sub != null) { t -> tab = t; clearSub() }
             }
         }
     ) { pad ->
@@ -268,69 +331,72 @@ fun DigitalRoomApp() {
                                 androidx.compose.animation.core.tween(160)))
                     }) { t ->
                     when (t) {
-                        Tab.Home -> HomeScreen(d, ::update, { sub = it }, { tab = it })
-                        Tab.Create -> CreateScreen(d, ::update, { sub = it }, { tab = it }, ::toast)
-                        Tab.Calendar -> CalendarProScreen(d, ::update, { sub = it }, ::toast)
+                        Tab.Home -> HomeScreen(d, ::update, { navigate(it) }, { tab = it })
+                        Tab.Create -> CreateScreen(d, ::update, { navigate(it) }, { tab = it }, ::toast)
+                        Tab.Calendar -> CalendarProScreen(d, ::update, { navigate(it) }, ::toast)
                         Tab.Assets -> AssetsScreen(d, ::update, ::toast)
-                        Tab.Workspace -> WorkspaceScreen(d, ::update, { sub = it }, ::toast, updateStatus) { checkUpdates(manual = true) }
+                        Tab.Workspace -> WorkspaceScreen(d, ::update, { navigate(it) }, ::toast, updateStatus) { checkUpdates(manual = true) }
                     }
                 }
-                is Sub.Editor -> EditorScreen(d, s.draftId, ::update, { sub = it }, { sub = null }, ::toast)
-                Sub.BlogNew -> BlogNewScreen(d, ::update, { sub = it }, ::toast)
-                Sub.Rules -> RulesScreen(d, ::update, { sub = it }, { sub = null })
-                is Sub.TemplateEdit -> TemplateEditScreen(d, s.id, ::update, { sub = Sub.Templates }, ::toast)
-                Sub.Templates -> TemplatesScreen(d, ::update, { sub = it }, { sub = Sub.Rules }, ::toast)
-                Sub.Websites -> WebsitesScreen(d, ::update, { sub = it }, { sub = null }, ::toast)
-                is Sub.WpEdit -> WpEditScreen(d, s.id, ::update, { sub = Sub.Websites }, ::toast)
-                Sub.Fashion -> FashionScreen(d, ::update, { sub = null }, ::toast)
-                Sub.ImageStudio -> ImageStudioScreen(d, { sub = null }, ::toast)
-                Sub.Campaign -> CampaignScreen(d, ::update, { sub = null }, ::toast)
-                is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, ::update, { sub = null }, ::toast)
-                Sub.Approvals -> ApprovalsScreen(d, ::update, { sub = it }, ::toast)
-                Sub.Seo -> SeoToolkitScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.BulkSchedule -> BulkScheduleScreen(d, ::update, { sub = null }, ::toast)
-                Sub.Trends -> TrendsScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.Keywords -> KeywordPlannerScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.LandingPage -> LandingPageScreen(d, ::update, { sub = it }, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.UtmLinks -> UtmLinksScreen(d, ::update, { sub = null }, ::toast)
-                Sub.Competitors -> CompetitorsScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.Reports -> ReportsScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.Invoices -> InvoicesScreen(d, ::update, { sub = null }, ::toast)
-                Sub.Analytics -> AnalyticsScreen(d, { sub = null })
-                Sub.Brands -> BrandsScreen(d, ::update, { sub = null }, ::toast)
-                Sub.Automation -> AutomationScreen(d, ::update, { sub = null })
-                Sub.Hashtag -> HashtagScreen(d, ::update, { sub = null }, { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.Repurpose -> RepurposeScreen(d, ::update, { sub = it }, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.Hooks -> HooksScreen(d, ::update, { sub = it }, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.Replies -> RepliesScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.DmScripts -> DmScriptsScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.AdCopy -> AdCopyScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.EmailWriter -> EmailWriterScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.WhatsAppWriter -> WhatsAppWriterScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.PromptLibrary -> PromptLibraryScreen(d, ::update, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.VideoScript -> VideoScriptScreen(d, ::update, { sub = it }, { sub = null },
-                    { tab = Tab.Workspace; sub = null }, ::toast)
-                Sub.CaptionGen -> CaptionGenScreen(d, ::update, { sub = it }, { sub = null }, ::toast) { tab = it; sub = null }
+                is Sub.Editor -> EditorScreen(d, s.draftId, ::update, { navigate(it) }, { back() }, ::toast)
+                Sub.BlogNew -> BlogNewScreen(d, ::update, { navigate(it) }, ::toast)
+                Sub.Rules -> RulesScreen(d, ::update, { navigate(it) }, { back() })
+                is Sub.TemplateEdit -> TemplateEditScreen(d, s.id, ::update, { subStack = subStack.dropLast(1) }, ::toast)
+                Sub.Templates -> TemplatesScreen(d, ::update, { navigate(it) }, { subStack = subStack.dropLast(1) }, ::toast)
+                Sub.Websites -> WebsitesScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
+                is Sub.WpEdit -> WpEditScreen(d, s.id, ::update, { subStack = subStack.dropLast(1) }, ::toast)
+                Sub.Fashion -> FashionScreen(d, ::update, { back() }, ::toast)
+                Sub.ImageStudio -> ImageStudioScreen(d, { back() }, ::toast)
+                Sub.Campaign -> CampaignScreen(d, ::update, { back() }, ::toast)
+                is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, s.prefillMediaUri, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Approvals -> ApprovalsScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
+                Sub.Seo -> SeoToolkitScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.BulkSchedule -> BulkScheduleScreen(d, ::update, { back() }, ::toast)
+                Sub.Trends -> TrendsScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Keywords -> KeywordPlannerScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.LandingPage -> LandingPageScreen(d, ::update, { navigate(it) }, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.UtmLinks -> UtmLinksScreen(d, ::update, { back() }, ::toast)
+                Sub.Competitors -> CompetitorsScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Reports -> ReportsScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Invoices -> InvoicesScreen(d, ::update, { back() }, ::toast)
+                Sub.Analytics -> AnalyticsScreen(d, { back() })
+                Sub.Brands -> BrandsScreen(d, ::update, { back() }, ::toast)
+                Sub.Automation -> AutomationScreen(d, ::update, { back() })
+                Sub.Hashtag -> HashtagScreen(d, ::update, { back() }, { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Repurpose -> RepurposeScreen(d, ::update, { navigate(it) }, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Hooks -> HooksScreen(d, ::update, { navigate(it) }, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Replies -> RepliesScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.DmScripts -> DmScriptsScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.AdCopy -> AdCopyScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.EmailWriter -> EmailWriterScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.WhatsAppWriter -> WhatsAppWriterScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.PromptLibrary -> PromptLibraryScreen(d, ::update, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.VideoScript -> VideoScriptScreen(d, ::update, { navigate(it) }, { back() },
+                    { tab = Tab.Workspace; clearSub() }, ::toast)
+                Sub.Logs -> LogsScreen({ back() }, ::toast)
+                Sub.BgRemover -> BgRemoverScreen(d, ::update, { navigate(it) }, { back() }, ::toast)
+                Sub.CaptionGen -> CaptionGenScreen(d, ::update, { navigate(it) }, { back() }, ::toast) { tab = it; clearSub() }
             }
         }
     }
     if (showChat) {
         AiChatSheet(d, chatMessages, onClose = { showChat = false },
-            goWorkspace = { showChat = false; tab = Tab.Workspace; sub = null })
+            goWorkspace = { showChat = false; tab = Tab.Workspace; clearSub() })
     }
     updateInfo?.let { info ->
         AlertDialog(
@@ -361,12 +427,12 @@ fun DigitalRoomApp() {
                         Spacer(Modifier.height(14.dp))
                         if (prog >= 0) {
                             LinearProgressIndicator(progress = { prog / 100f },
-                                modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = Hairline)
+                                modifier = Modifier.fillMaxWidth(), color = Accent, trackColor = Hairline)
                             Text("Downloading… $prog%", color = Muted, fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 6.dp))
                         } else {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(),
-                                color = Lime, trackColor = Hairline)
+                                color = Accent, trackColor = Hairline)
                             Text("Downloading…", color = Muted, fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 6.dp))
                         }
@@ -425,12 +491,12 @@ fun DigitalRoomApp() {
     Box(Modifier.size(size.dp).clip(CircleShape).background(bg).clickable { onClick() }, Alignment.Center) {
         Icon(icon, desc, tint = tint, modifier = Modifier.size(20.dp))
         if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 11.dp)
-            .size(9.dp).clip(CircleShape).background(Lime))
+            .size(9.dp).clip(CircleShape).background(Accent))
     }
 }
 
 /**
- * Floating pill nav with a sliding lime "bubble": the active pill springs
+ * Floating pill nav with a sliding accent "bubble": the active pill springs
  * across slots (slight overshoot + stretch in transit), icon/label crossfade.
  */
 @Composable
@@ -438,48 +504,81 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
     val tabs = Tab.entries
     val activeIndex = tabs.indexOf(tab)
     val density = androidx.compose.ui.platform.LocalDensity.current
+    // Liquid bubble physics: low damping + medium stiffness = overshoot and
+    // jelly settle. animateFloatAsState retargets from current value/velocity,
+    // so rapid tab tapping stays interruptible and smooth.
+    val liquidSpring = androidx.compose.animation.core.spring<Float>(
+        dampingRatio = 0.58f, stiffness = 150f)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
         .background(TrueBlack).padding(horizontal = 6.dp, vertical = 6.dp)) {
         val slot = maxWidth / tabs.size
         val slotPx = with(density) { slot.toPx() }
-        val offsetX by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = activeIndex * slotPx,
-            animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = 0.72f,
-                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
-            label = "navBubble")
-        val stretch = 1f + (kotlin.math.abs(activeIndex * slotPx - offsetX) / slotPx * 0.35f)
-            .coerceAtMost(0.4f)
-        // Sliding lime bubble behind the icons.
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(offsetX.toInt(), 0) }
-            .width(slot).height(52.dp)
-            .graphicsLayer { scaleX = stretch }
+        fun iconOnly(t: Tab) = t == Tab.Home || t == Tab.Workspace
+        val targetCenterPx = (activeIndex + 0.5f) * slotPx
+        val targetWidthPx = if (iconOnly(tab)) slotPx * 0.62f else slotPx
+        val centerPx by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetCenterPx, animationSpec = liquidSpring, label = "bubbleCenter")
+        val baseWidthPx by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = targetWidthPx, animationSpec = liquidSpring, label = "bubbleWidth")
+        // Liquid stretch: elongate toward travel direction proportional to
+        // remaining distance (velocity proxy), up to ~1.6x; squash height.
+        val travel = kotlin.math.abs(targetCenterPx - centerPx) / slotPx
+        val stretchX = 1f + (travel * 0.45f).coerceAtMost(0.6f)
+        val squashY = 1f / kotlin.math.sqrt(stretchX)
+        val bubbleWidth = with(density) { (baseWidthPx * stretchX).toDp() }
+        val bubbleHeight = (52f * squashY).dp
+        val corner = (26f / stretchX).dp
+        Box(Modifier
+            .offset { androidx.compose.ui.unit.IntOffset(
+                (centerPx - baseWidthPx * stretchX / 2f).toInt(),
+                ((52.dp.toPx() - bubbleHeight.toPx()) / 2f).toInt()) }
+            .width(bubbleWidth).height(bubbleHeight)
             .padding(horizontal = 2.dp)
-            .clip(RoundedCornerShape(50)).background(Lime))
+            .clip(RoundedCornerShape(corner)).background(Accent))
         Row(Modifier.fillMaxWidth()) {
-            tabs.forEach { t ->
+            tabs.forEachIndexed { index, t ->
                 val selected = tab == t && !subActive
+                // Proximity of bubble center to this slot: 1 = bubble here.
+                val slotCenter = (index + 0.5f) * slotPx
+                val proximity = (1f - kotlin.math.abs(centerPx - slotCenter) / slotPx)
+                    .coerceIn(0f, 1f)
                 Box(Modifier.width(slot).height(52.dp).clip(RoundedCornerShape(50))
                     .clickable { onSelect(t) }, Alignment.Center) {
                     if (!selected) {
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft),
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft)
+                            .graphicsLayer {
+                                val sc = 1f - proximity * 0.18f
+                                scaleX = sc; scaleY = sc
+                                alpha = 1f - proximity * 0.55f
+                            },
                             Alignment.Center) {
                             Icon(t.icon, t.label, tint = Color.White,
                                 modifier = Modifier.size(20.dp))
                         }
                     }
                     androidx.compose.animation.AnimatedVisibility(selected,
-                        enter = androidx.compose.animation.fadeIn() +
-                            androidx.compose.animation.scaleIn(initialScale = 0.7f),
+                        enter = androidx.compose.animation.fadeIn(
+                            androidx.compose.animation.core.spring(
+                                dampingRatio = 0.58f, stiffness = 150f)) +
+                            androidx.compose.animation.scaleIn(initialScale = 0.6f,
+                                animationSpec = androidx.compose.animation.core.spring(
+                                    dampingRatio = 0.55f, stiffness = 160f)),
                         exit = androidx.compose.animation.fadeOut() +
-                            androidx.compose.animation.scaleOut(targetScale = 0.7f)) {
+                            androidx.compose.animation.scaleOut(targetScale = 0.6f)) {
                         Row(verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp)) {
-                            Icon(t.icon, t.label, tint = TrueBlack,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                                .graphicsLayer {
+                                    alpha = 0.35f + proximity * 0.65f
+                                    val sc = 0.85f + proximity * 0.15f
+                                    scaleX = sc; scaleY = sc
+                                }) {
+                            Icon(t.icon, t.label, tint = OnAccent,
                                 modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(t.label, color = TrueBlack, fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (!iconOnly(t)) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(t.label, color = OnAccent, fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -488,7 +587,6 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
     }
 }
 
-// ---------- AI chat popup ----------
 data class ChatMsg(val text: String, val fromUser: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -541,8 +639,8 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)
             .padding(horizontal = 20.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(Lime), Alignment.Center) {
-                    Icon(Icons.Filled.ChatBubble, null, tint = TrueBlack, modifier = Modifier.size(22.dp)) }
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Accent), Alignment.Center) {
+                    Icon(Icons.Filled.ChatBubble, null, tint = OnAccent, modifier = Modifier.size(22.dp)) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Ask DigiRoom AI", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -590,16 +688,16 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                             horizontalArrangement = if (m.fromUser) Arrangement.End else Arrangement.Start) {
                             Box(Modifier.fillMaxWidth(0.85f)
                                 .clip(RoundedCornerShape(22.dp))
-                                .background(if (m.fromUser) Lime else CharcoalSoft)
+                                .background(if (m.fromUser) Accent else CharcoalSoft)
                                 .padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 Text(m.text, fontSize = 15.sp, lineHeight = 21.sp,
-                                    color = if (m.fromUser) TrueBlack else Color.White)
+                                    color = if (m.fromUser) OnAccent else Color.White)
                             }
                         }
                     }
                     if (busy) item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(color = Lime, modifier = Modifier.size(18.dp))
+                            CircularProgressIndicator(color = Accent, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(10.dp))
                             Text("Thinking…", fontSize = 14.sp, color = MutedOnBlack)
                         }
@@ -612,16 +710,16 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(50),
                         maxLines = 3,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Lime, unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = Accent, unfocusedBorderColor = Color.Transparent,
                             focusedContainerColor = Charcoal, unfocusedContainerColor = Charcoal,
                             focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                            cursorColor = Lime))
+                            cursorColor = Accent))
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.size(54.dp).clip(CircleShape)
-                        .background(if (busy) CharcoalSoft else Lime)
+                        .background(if (busy) CharcoalSoft else Accent)
                         .clickable { send(input) }, Alignment.Center) {
                         Icon(Icons.Filled.Send, "Send",
-                            tint = if (busy) MutedOnBlack else TrueBlack,
+                            tint = if (busy) MutedOnBlack else OnAccent,
                             modifier = Modifier.size(23.dp))
                     }
                 }
@@ -647,15 +745,24 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
 }
 
 @Composable fun CardBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(26.dp)).background(Card).padding(18.dp), content = content)
+    Column(modifier.clip(RoundedCornerShape(24.dp)).background(Card)
+        .border(1.dp, Hairline, RoundedCornerShape(24.dp)).padding(18.dp), content = content)
 }
 
-/** dark=true: lime primary (black text). dark=false: soft tertiary pill. */
+/** dark=true: indigo primary (white text). dark=false: soft tertiary pill. */
 @Composable fun PillButton(text: String, modifier: Modifier = Modifier, dark: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = modifier.height(56.dp), shape = RoundedCornerShape(50),
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed) 0.96f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "buttonPress")
+    Button(onClick = onClick, interactionSource = interaction,
+        modifier = modifier.height(56.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+        shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (dark) Lime else Soft,
-            contentColor = if (dark) TrueBlack else Ink),
+            containerColor = if (dark) Accent else Soft,
+            contentColor = if (dark) OnAccent else Ink),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp)
     ) { Text(text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
@@ -663,10 +770,10 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
 
 @Composable fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(50))
-        .background(if (selected) Lime else Soft)
+        .background(if (selected) Accent else Soft)
         .clickable { onClick() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            color = if (selected) TrueBlack else Ink, maxLines = 1)
+            color = if (selected) OnAccent else Ink, maxLines = 1)
     }
 }
 
@@ -694,9 +801,9 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             Text(subtitle, color = sub, fontSize = 13.sp, lineHeight = 17.sp)
         }
         if (trailing != null) {
-            Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
                 .padding(horizontal = 10.dp, vertical = 5.dp)) {
-                Text(trailing, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack)
+                Text(trailing, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = OnAccent)
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -737,20 +844,20 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
 /** Bento stat card alternating charcoal / white in both themes (reference). */
 @Composable fun StatCard(modifier: Modifier, darkCard: Boolean, icon: ImageVector,
                        value: String, label: String, pill: String, onClick: () -> Unit) {
-    val bg = if (darkCard) Charcoal else Color.White
-    val fg = if (darkCard) Color.White else TrueBlack
-    val sub = if (darkCard) MutedOnBlack else Color(0xFF4A4A4A)
+    val bg = Card
+    val fg = Ink
+    val sub = Muted
     Column(modifier.height(136.dp).clip(RoundedCornerShape(28.dp)).background(bg)
         .clickable { onClick() }.padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape)
-                .background(if (darkCard) CharcoalSoft else Color(0xFFF0F0EE)), Alignment.Center) {
-                Icon(icon, null, tint = fg, modifier = Modifier.size(19.dp)) }
+                .background(AccentSoft), Alignment.Center) {
+                Icon(icon, null, tint = Accent, modifier = Modifier.size(19.dp)) }
             Spacer(Modifier.weight(1f))
             Box(Modifier.clip(RoundedCornerShape(50))
-                .background(if (darkCard) Lime else Color(0xFFF0F0EE))
+                .background(AccentSoft)
                 .padding(horizontal = 9.dp, vertical = 4.dp)) {
-                Text(pill, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack, maxLines = 1) }
+                Text(pill, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Accent, maxLines = 1) }
         }
         Spacer(Modifier.weight(1f))
         Text(value, fontSize = 34.sp, fontWeight = FontWeight.SemiBold,
@@ -763,17 +870,25 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable fun HomeTile(modifier: Modifier, icon: ImageVector, label: String,
                        onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    Column(modifier.height(98.dp).clip(RoundedCornerShape(22.dp)).background(Charcoal)
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    androidx.compose.animation.AnimatedVisibility(shown,
+        enter = androidx.compose.animation.fadeIn(
+            androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 220f)) +
+            androidx.compose.animation.slideInVertically(
+                androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 220f)) { it / 3 }) {
+    Column(modifier.height(98.dp).clip(RoundedCornerShape(22.dp)).background(Card)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick)
         .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft), Alignment.Center) {
-            Icon(icon, label, tint = Lime, modifier = Modifier.size(21.dp)) }
+        Box(Modifier.size(44.dp).clip(CircleShape).background(AccentSoft), Alignment.Center) {
+            Icon(icon, label, tint = Accent, modifier = Modifier.size(21.dp)) }
         Spacer(Modifier.height(8.dp))
         Text(label, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
-            color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 2)
+    }
     }
 }
 
@@ -799,40 +914,43 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
     // Real counts only — bars are drafts / approvals / scheduled / assets / brands.
     val bars = listOf(d.drafts.size, pending, scheduled, d.assets.size, d.brands.size)
     val barMax = (bars.maxOrNull() ?: 0).coerceAtLeast(1)
-    // Reference screen 1: Home is always a BLACK surface, even in light theme.
-    LazyColumn(Modifier.fillMaxSize().background(TrueBlack).padding(horizontal = 20.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(Paper).padding(horizontal = 20.dp)) {
         item {
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                CircleButton(Icons.Filled.Bolt, "Create", bg = OliveCircle, tint = Lime, size = 54) { goTab(Tab.Create) }
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(R.drawable.logo_mark),
+                    "DigiRoom logo",
+                    Modifier.size(54.dp).clip(CircleShape).clickable { goTab(Tab.Create) },
+                    contentScale = ContentScale.Crop)
                 Spacer(Modifier.weight(1f))
-                CircleButton(Icons.Filled.Apps, "Create", bg = Charcoal, tint = Color.White, size = 54) { goTab(Tab.Create) }
+                CircleButton(Icons.Filled.Apps, "Create", bg = Card, tint = Ink, size = 54) { goTab(Tab.Create) }
                 Spacer(Modifier.width(10.dp))
-                CircleButton(Icons.Filled.Notifications, "Approvals", bg = Charcoal,
-                    tint = Color.White, size = 54, dot = true) { go(Sub.Approvals) }
+                CircleButton(Icons.Filled.Notifications, "Approvals", bg = Card,
+                    tint = Ink, size = 54, dot = true) { go(Sub.Approvals) }
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(54.dp).clip(CircleShape).background(Lime)
+                Box(Modifier.size(54.dp).clip(CircleShape).background(Accent)
                     .clickable { goTab(Tab.Workspace) }, Alignment.Center) {
-                    Text("B", color = TrueBlack, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                    Text("B", color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
             }
             Spacer(Modifier.height(28.dp))
-            Text("$greeting,", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MutedOnBlack)
+            Text("$greeting,", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Muted)
             Text("Bishal", fontSize = 38.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.8).sp, color = Color.White, maxLines = 1)
+                letterSpacing = (-0.8).sp, color = Ink, maxLines = 1)
             Spacer(Modifier.height(20.dp))
-            // Lime hero card (reference screen 1) with a real headline metric.
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Lime)
+            // Accent hero card (reference screen 1) with a real headline metric.
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Accent)
                 .clickable { goTab(Tab.Calendar) }.padding(22.dp)) {
                 Column {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
                             Text("Scheduled posts", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                                color = TrueBlack)
+                                color = Color.White.copy(alpha = 0.85f))
                             Text("$scheduled", fontSize = 56.sp, fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-1.5).sp, lineHeight = 60.sp, color = TrueBlack)
+                                letterSpacing = (-1.5).sp, lineHeight = 60.sp, color = Color.White)
                         }
                         Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), Alignment.Center) {
-                            Icon(Icons.Filled.ArrowOutward, "Open calendar", tint = TrueBlack,
+                            Icon(Icons.Filled.ArrowOutward, "Open calendar", tint = Accent,
                                 modifier = Modifier.size(19.dp)) }
                     }
                     Spacer(Modifier.height(16.dp))
@@ -840,7 +958,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White)
                             .padding(horizontal = 12.dp, vertical = 7.dp)) {
                             Text("${d.publishingMode} mode", fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold, color = TrueBlack) }
+                                fontWeight = FontWeight.SemiBold, color = Accent) }
                         Spacer(Modifier.weight(1f))
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.Bottom) {
@@ -849,7 +967,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                                 val h = if (bars.all { it == 0 }) 14 + i * 6
                                         else 12 + 28 * v / barMax
                                 Box(Modifier.width(8.dp).height(h.dp)
-                                    .clip(RoundedCornerShape(50)).background(TrueBlack))
+                                    .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.9f)))
                             }
                         }
                     }
@@ -857,7 +975,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
             }
             Text(next?.let { "Next: ${fmtDateTime(it.epochMillis)} · ${it.caption.take(48)}" }
                     ?: "Nothing scheduled yet — your queue, drafts and approvals live here.",
-                color = MutedOnBlack, fontSize = 13.sp, lineHeight = 18.sp,
+                color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
                 modifier = Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -879,18 +997,18 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
             }
             if (pending > 0) {
                 Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Lime)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Accent)
                     .clickable { go(Sub.Approvals) }.padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.CheckCircle, null, tint = TrueBlack, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.CheckCircle, null, tint = OnAccent, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
                     Text("$pending approval${if (pending == 1) "" else "s"} waiting for you",
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack,
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = OnAccent,
                         modifier = Modifier.weight(1f))
-                    Icon(Icons.Filled.ChevronRight, null, tint = TrueBlack)
+                    Icon(Icons.Filled.ChevronRight, null, tint = OnAccent)
                 }
             }
-            SectionLabel("Favourite tools", color = Color.White)
+            SectionLabel("Favourite tools")
             val favIds = d.pinnedTools.ifEmpty { DEFAULT_PINNED }.take(8)
             val favTools = favIds.mapNotNull { toolById(it) }
             favTools.chunked(4).forEach { row ->
@@ -904,16 +1022,16 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Charcoal)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Card)
                 .clickable { goTab(Tab.Create) }.padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Apps, null, tint = Lime, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.Apps, null, tint = Accent, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("All tools — search & pin favourites", fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.weight(1f))
-                Icon(Icons.Filled.ChevronRight, null, tint = Color.White)
+                    fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.ChevronRight, null, tint = Muted)
             }
-            SectionLabel("Modules", color = Color.White)
+            SectionLabel("Modules")
             TileGrid(listOf(
                 Triple(Icons.Filled.DateRange, "Calendar") { goTab(Tab.Calendar) },
                 Triple(Icons.Filled.CheckCircle, "Approvals") { go(Sub.Approvals) },
@@ -981,7 +1099,7 @@ fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -
                                         }
                                         if (t.id in pinned) Box(
                                             Modifier.align(Alignment.TopEnd).padding(6.dp)
-                                                .size(10.dp).clip(CircleShape).background(Lime))
+                                                .size(10.dp).clip(CircleShape).background(Accent))
                                     }
                                 }
                                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1219,7 +1337,7 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
                 CardBox(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(featured, { featured = it },
-                            colors = CheckboxDefaults.colors(checkedColor = Lime, checkmarkColor = TrueBlack))
+                            colors = CheckboxDefaults.colors(checkedColor = Accent, checkmarkColor = OnAccent))
                         Column(Modifier.weight(1f)) {
                             Text("Generate featured image", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
                             Text("One wide cover image for the post", color = Muted, fontSize = 12.sp)
@@ -1227,7 +1345,7 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(media, { media = it },
-                            colors = CheckboxDefaults.colors(checkedColor = Lime, checkmarkColor = TrueBlack))
+                            colors = CheckboxDefaults.colors(checkedColor = Accent, checkmarkColor = OnAccent))
                         Column(Modifier.weight(1f)) {
                             Text("Add media inside the post", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ink)
                             Text("Images placed between article sections", color = Muted, fontSize = 12.sp)
@@ -1251,7 +1369,7 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
                 PillButton(busy ?: "Create blog brief & draft", Modifier.fillMaxWidth()) { create() }
                 if (busy != null) {
                     Spacer(Modifier.height(12.dp))
-                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lime, trackColor = Hairline)
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Hairline)
                 }
                 Text("This generates the complete article" +
                     (if (featured) ", featured image" else "") +
@@ -1660,9 +1778,9 @@ fun WebsitesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                             color = Ink, modifier = Modifier.weight(1f))
-                        Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
                             .padding(horizontal = 10.dp, vertical = 4.dp)) {
-                            Text("Connected", color = TrueBlack, fontSize = 12.sp,
+                            Text("Connected", color = OnAccent, fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold) }
                     }
                     Text("${s.url}\nUser: ${s.username} · App password: ••••••••",
@@ -1923,9 +2041,7 @@ fun HowToConnectSection() {
         CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Row(Modifier.fillMaxWidth().clickable { open = if (expanded) null else g.platform },
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(TrueBlack),
-                    contentAlignment = Alignment.Center) {
-                    Text(g.platform.take(1), color = Lime, fontWeight = FontWeight.SemiBold) }
+                PlatformIcon(g.platform, 44)
                 Spacer(Modifier.width(12.dp))
                 Text(g.platform, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                     color = Ink, modifier = Modifier.weight(1f))
@@ -1934,6 +2050,17 @@ fun HowToConnectSection() {
             }
             AnimatedVisibility(expanded) {
                 Column(Modifier.padding(top = 12.dp)) {
+                    SOCIAL_SPECS[g.platform]?.let { spec ->
+                        Text("Credentials to paste in Workspace → Social accounts",
+                            fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
+                        spec.fields.forEach { f ->
+                            Text("• ${f.label}" + if (f.required) "" else " (optional)" +
+                                if (f.hint.isNotBlank()) " — ${f.hint}" else "",
+                                color = Muted, fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 3.dp))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Text("Account needed", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
                     Text(g.account, color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
@@ -1949,8 +2076,10 @@ fun HowToConnectSection() {
                     Text("Media rules", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
                     Text(g.media, color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("Now in DigiRoom: Add account + Post now via share / Schedule queue. " +
-                        "Direct API posting comes with the backend OAuth connect phase.",
+                    Text("In DigiRoom: add the account in Workspace → Social accounts with the " +
+                        "credentials above, then Test connection. Facebook Page text/link posts " +
+                        "publish directly by API; other platforms post via share sheet / schedule " +
+                        "queue until their media-upload + backend OAuth phase.",
                         fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Ink)
                     Spacer(Modifier.height(10.dp))
                     PillButton("Open developer site", Modifier.fillMaxWidth(), dark = false) {
@@ -1965,24 +2094,29 @@ fun HowToConnectSection() {
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
-                   update: ((AppData) -> AppData) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
+                   prefillMediaUri: String = "",
+                   update: ((AppData) -> AppData) -> Unit, back: () -> Unit,
+                   goWorkspace: () -> Unit, toast: (String) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val existing = d.posts.firstOrNull { it.id == postId }
     var caption by remember(postId, prefillCaption) {
         mutableStateOf(existing?.caption ?: prefillCaption) }
     var selectedAccounts by remember(postId) {
         mutableStateOf(existing?.accountIds?.toSet() ?: emptySet()) }
-    var mediaUris by remember(postId) { mutableStateOf(existing?.mediaUris ?: emptyList()) }
+    var mediaUris by remember(postId, prefillMediaUri) {
+        mutableStateOf(existing?.mediaUris
+            ?: if (prefillMediaUri.isNotBlank()) listOf(prefillMediaUri) else emptyList()) }
     var whenMs by remember(postId) { mutableStateOf(existing?.epochMillis ?: (System.currentTimeMillis() + 3600_000)) }
     var mode by remember { mutableStateOf("now") } // now | schedule
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
-    var addingAccount by remember { mutableStateOf(false) }
-    var newPlatform by remember { mutableStateOf("Instagram") }
-    var newHandle by remember { mutableStateOf("") }
-    var deleteAccount by remember { mutableStateOf<SocialAccount?>(null) }
-    var showHowTo by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
+    var aiBusy by remember { mutableStateOf(false) }
+    val fields = remember(postId) {
+        mutableStateMapOf<String, String>().apply { putAll(existing?.platformFields ?: emptyMap()) } }
+    fun field(key: String): String = fields[key] ?: ""
+    fun setField(key: String, v: String) { fields[key] = v }
     val pickMedia = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri ->
@@ -1993,34 +2127,107 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
     }
     val selected = d.socialAccounts.filter { it.id in selectedAccounts }
     val platforms = selected.map { it.platform }.distinct()
+    val completeAccounts = d.socialAccounts.filter { socialIsComplete(it) }
+    val incompleteAccounts = d.socialAccounts.filter { !socialIsComplete(it) }
 
     fun savePost(status: String): Post {
         val id = existing?.id ?: newId()
         val post = Post(id, caption.trim(), platforms, d.activeBrandId, whenMs, status,
-            accountIds = selectedAccounts.toList(), mediaUris = mediaUris)
+            accountIds = selectedAccounts.toList(), mediaUris = mediaUris,
+            platformFields = fields.filterValues { it.isNotBlank() })
         update { it.copy(posts = (listOf(post) + it.posts.filter { x -> x.id != id })
             .sortedBy { x -> x.epochMillis }) }
         return post
     }
     fun shareNow() {
+        val extra = buildString {
+            append(caption.trim())
+            val fc = field("Instagram.firstComment")
+            if (fc.isNotBlank()) append("\n\nFirst comment: $fc")
+            val link = field("Facebook.link").ifBlank { field("LinkedIn.link") }
+                .ifBlank { field("Pinterest.link") }
+            if (link.isNotBlank() && !caption.contains(link)) append("\n$link")
+        }
         val uris = mediaUris.map { Uri.parse(it) }
         val intent = if (uris.isEmpty()) {
             Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, caption.trim()) }
+                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, extra) }
         } else if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
                 type = context.contentResolver.getType(uris[0]) ?: "image/*"
                 putExtra(Intent.EXTRA_STREAM, uris[0])
-                putExtra(Intent.EXTRA_TEXT, caption.trim())
+                putExtra(Intent.EXTRA_TEXT, extra)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 type = "image/*"
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-                putExtra(Intent.EXTRA_TEXT, caption.trim())
+                putExtra(Intent.EXTRA_TEXT, extra)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
         context.startActivity(Intent.createChooser(intent, "Post to…"))
+    }
+    fun aiAssist(kind: String) {
+        val provider = d.defaultTextProvider
+        val key = d.apiKeys[provider] ?: ""
+        val model = d.selectedModels[provider] ?: ""
+        if (key.isBlank() || model.isBlank()) {
+            toast("Add a $provider key + model in Workspace first"); return }
+        if (caption.isBlank()) {
+            toast("Write a topic or rough caption first, then tap AI"); return }
+        val prompt = when (kind) {
+            "generate" -> "Write one ready-to-post social media caption about: ${caption.trim()}\n" +
+                "Platforms: ${platforms.joinToString().ifBlank { "general" }}. " +
+                "Brand: ${d.activeBrand.name}. Include a clear call to action. " +
+                "Reply with the caption only, no explanation."
+            "improve" -> "Improve this caption: stronger hook, clearer call to action, " +
+                "keep the same language and meaning. Reply with the improved caption only.\n\n${caption.trim()}"
+            else -> "Give 5 relevant hashtags for this caption as one line, " +
+                "hashtags only, no explanation:\n\n${caption.trim()}"
+        }
+        aiBusy = true
+        scope.launch {
+            when (val r = Ai.generateText(provider, key, model, prompt)) {
+                is Ai.Result.Ok -> {
+                    caption = if (kind == "hashtags")
+                        caption.trim() + "\n\n" + r.value.trim() else r.value.trim()
+                    toast("AI caption ready")
+                }
+                is Ai.Result.Err -> toast(r.message)
+            }
+            aiBusy = false
+        }
+    }
+    fun postNow() {
+        savePost("Ready to post")
+        val fbAccounts = selected.filter { it.platform == "Facebook" }
+        val others = selected.filter { it.platform != "Facebook" }
+        // Facebook Page text/link posts go direct by API when no media attached.
+        if (fbAccounts.isNotEmpty() && mediaUris.isEmpty()) {
+            scope.launch {
+                val results = fbAccounts.map { acc ->
+                    acc.handle to SocialApi.postToFacebookPage(
+                        acc, caption.trim(), field("Facebook.link")) }
+                val ok = results.filter { it.second is Ai.Result.Ok }
+                val failed = results.filter { it.second is Ai.Result.Err }
+                when {
+                    failed.isEmpty() && others.isEmpty() ->
+                        toast("Posted to Facebook Page ✓")
+                    failed.isEmpty() -> {
+                        toast("Posted to Facebook ✓ — share into the other apps now")
+                        shareNow()
+                    }
+                    else -> {
+                        toast("Facebook post failed: " +
+                            (failed.first().second as Ai.Result.Err).message)
+                        shareNow()
+                    }
+                }
+            }
+        } else {
+            toast("Saved as Ready to post — share into the platform app now.")
+            shareNow()
+        }
     }
 
     Screen("Social Composer", onBack = back) {
@@ -2030,91 +2237,81 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                     Chip(d.activeBrand.name, true) {}
                     Chip("${d.publishingMode} mode", false) {}
                 }
-                SectionLabel("Accounts")
-                if (d.socialAccounts.isEmpty()) {
+                SectionLabel("Post to")
+                if (completeAccounts.isEmpty()) {
                     CardBox(Modifier.fillMaxWidth()) {
-                        Text("No accounts yet", fontWeight = FontWeight.SemiBold, color = Ink)
-                        Text("Add your Instagram, Facebook, TikTok, YouTube and other accounts, " +
-                            "then post or schedule to them from here.",
-                            color = Muted, fontSize = 12.sp)
+                        Text("No connected accounts", fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("Accounts are connected in Workspace → Social accounts with their " +
+                            "real API credentials (username alone cannot post). Connect one " +
+                            "there, then come back to post or schedule.",
+                            color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
+                            modifier = Modifier.padding(vertical = 8.dp))
+                        PillButton("Go to Workspace settings", Modifier.fillMaxWidth()) { goWorkspace() }
                     }
                     Spacer(Modifier.height(8.dp))
                 } else {
                     Row(Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        d.socialAccounts.forEach { acc ->
+                        completeAccounts.forEach { acc ->
                             val isSel = acc.id in selectedAccounts
                             Column(
-                                Modifier.width(96.dp).clip(RoundedCornerShape(24.dp))
-                                    .background(if (isSel) Lime else Card)
+                                Modifier.width(104.dp).clip(RoundedCornerShape(24.dp))
+                                    .background(if (isSel) Accent else Card)
                                     .clickable { selectedAccounts =
                                         if (isSel) selectedAccounts - acc.id else selectedAccounts + acc.id }
                                     .padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(44.dp).clip(CircleShape).background(TrueBlack),
-                                    contentAlignment = Alignment.Center) {
-                                    Text(acc.platform.take(1), color = Lime,
-                                        fontWeight = FontWeight.SemiBold) }
+                                PlatformIcon(acc.platform, 44)
                                 Spacer(Modifier.height(6.dp))
                                 Text(acc.handle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                    color = if (isSel) TrueBlack else Ink, maxLines = 1)
+                                    color = if (isSel) OnAccent else Ink, maxLines = 1)
                                 Text(acc.platform, fontSize = 12.sp,
-                                    color = if (isSel) TrueBlack else Muted, maxLines = 1)
-                                Text("Manual share", fontSize = 9.sp,
-                                    color = if (isSel) TrueBlack else Muted)
-                                IconButton(onClick = { deleteAccount = acc },
-                                    modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Filled.Close, "Remove account",
-                                        tint = if (isSel) TrueBlack else Muted,
-                                        modifier = Modifier.size(16.dp)) }
+                                    color = if (isSel) OnAccent else Muted, maxLines = 1)
+                                Text(socialStatus(acc), fontSize = 11.sp,
+                                    color = if (isSel) OnAccent else Green, maxLines = 1)
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Tap accounts to choose where this post goes. “Manual share” = post now " +
-                        "opens the platform app via share; direct API posting arrives with account connection.",
+                    Text("Tap accounts to choose where this post goes.",
                         color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
                 }
-                PillButton("+ Add account", Modifier.fillMaxWidth(), dark = false) {
-                    addingAccount = !addingAccount }
-                AnimatedVisibility(addingAccount) {
-                    CardBox(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        Text("Add account", fontWeight = FontWeight.SemiBold, color = Ink)
-                        Spacer(Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SOCIAL_PLATFORMS.forEach { p ->
-                                Chip(p, newPlatform == p) { newPlatform = p } }
+                if (incompleteAccounts.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    CardBox(Modifier.fillMaxWidth()) {
+                        incompleteAccounts.forEach { acc ->
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(vertical = 4.dp)) {
+                                PlatformIcon(acc.platform, 32)
+                                Spacer(Modifier.width(10.dp))
+                                Text("${acc.platform} ${acc.handle} — setup incomplete",
+                                    fontSize = 13.sp, color = Ink, modifier = Modifier.weight(1f))
+                            }
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Field(newHandle, { newHandle = it }, "Handle / page name (e.g. @yourbrand)")
-                        PLATFORM_GUIDES.firstOrNull { it.platform == newPlatform }?.let { g ->
-                            Text(g.account, color = Muted, fontSize = 12.sp,
-                                modifier = Modifier.padding(top = 8.dp)) }
-                        Spacer(Modifier.height(10.dp))
-                        PillButton("Save account", Modifier.fillMaxWidth()) {
-                            if (newHandle.isBlank()) { toast("Enter the handle / page name"); return@PillButton }
-                            val acc = SocialAccount(newId(), newPlatform, newHandle.trim(),
-                                d.activeBrandId, System.currentTimeMillis())
-                            update { it.copy(socialAccounts = it.socialAccounts + acc) }
-                            selectedAccounts = selectedAccounts + acc.id
-                            newHandle = ""; addingAccount = false
-                            toast("$newPlatform account added")
-                        }
+                        Text("Finish their API setup in Workspace → Social accounts to post to them.",
+                            color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+                        PillButton("Open Workspace settings", Modifier.fillMaxWidth(), dark = false) {
+                            goWorkspace() }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = { showHowTo = !showHowTo }) {
-                    Text(if (showHowTo) "Hide how-to guides" else "How to connect accounts",
-                        color = Ink, fontWeight = FontWeight.SemiBold) }
-                AnimatedVisibility(showHowTo) { Column { HowToConnectSection() } }
 
                 SectionLabel("Caption")
                 Field(caption, { caption = it }, "Caption", singleLine = false, minLines = 4)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(if (aiBusy) "AI working…" else "✨ AI generate caption", false) {
+                        if (!aiBusy) aiAssist("generate") }
+                    Chip("Improve with AI", false) { if (!aiBusy) aiAssist("improve") }
+                    Chip("AI hashtags", false) { if (!aiBusy) aiAssist("hashtags") }
+                }
                 if ("X" in platforms && caption.contains("http"))
                     Text("Heads-up: X charges more for posts containing a link.", color = Muted,
                         fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                if (caption.isNotBlank())
+                    Text("${caption.length} characters" +
+                        if ("X" in platforms) " · X limit 280" else "",
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
 
                 SectionLabel("Media")
                 if (mediaUris.isNotEmpty()) {
@@ -2128,7 +2325,7 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                                 IconButton(onClick = { mediaUris = mediaUris - uri },
                                     modifier = Modifier.align(Alignment.TopEnd).size(28.dp)
                                         .clip(CircleShape).background(TrueBlack)) {
-                                    Icon(Icons.Filled.Close, "Remove media", tint = Lime,
+                                    Icon(Icons.Filled.Close, "Remove media", tint = Accent,
                                         modifier = Modifier.size(15.dp)) }
                             }
                         }
@@ -2140,8 +2337,127 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                 Spacer(Modifier.height(8.dp))
                 PillButton("Preview post", Modifier.fillMaxWidth(), dark = false) {
                     showPreview = true }
-                Text("See how it looks on Instagram, Facebook and TikTok before posting.",
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+
+                if (platforms.isNotEmpty()) {
+                    SectionLabel("Call to action & platform options")
+                    platforms.forEach { platform ->
+                        CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                PlatformIcon(platform, 34)
+                                Spacer(Modifier.width(10.dp))
+                                Text(platform, fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp, color = Ink)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            when (platform) {
+                                "Facebook" -> {
+                                    Field(field("Facebook.link"),
+                                        { setField("Facebook.link", it) }, "Link (optional)")
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("None", "Learn More", "Shop Now", "Send Message",
+                                            "Call Now", "Sign Up").forEach { cta ->
+                                            Chip(cta, field("Facebook.cta") == cta) {
+                                                setField("Facebook.cta", cta) }
+                                        }
+                                    }
+                                    Text("Text/link posts publish directly to your Page by API.",
+                                        color = Muted, fontSize = 12.sp,
+                                        modifier = Modifier.padding(top = 8.dp))
+                                }
+                                "Instagram" -> {
+                                    Field(field("Instagram.firstComment"),
+                                        { setField("Instagram.firstComment", it) },
+                                        "First comment (hashtags go here)", singleLine = false)
+                                    Text("Links in captions are not clickable — put the link in bio " +
+                                        "and say “link in bio” in the caption.",
+                                        color = Muted, fontSize = 12.sp,
+                                        modifier = Modifier.padding(top = 8.dp))
+                                }
+                                "TikTok" -> {
+                                    Field(field("TikTok.title"),
+                                        { setField("TikTok.title", it) }, "Video title")
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("Public", "Friends", "Private").forEach { p ->
+                                            Chip(p, field("TikTok.privacy") == p) {
+                                                setField("TikTok.privacy", p) }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Allow Duet", fontSize = 13.sp, color = Ink,
+                                            modifier = Modifier.weight(1f))
+                                        Switch(checked = field("TikTok.duet") == "true",
+                                            onCheckedChange = {
+                                                setField("TikTok.duet", it.toString()) })
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Allow Stitch", fontSize = 13.sp, color = Ink,
+                                            modifier = Modifier.weight(1f))
+                                        Switch(checked = field("TikTok.stitch") == "true",
+                                            onCheckedChange = {
+                                                setField("TikTok.stitch", it.toString()) })
+                                    }
+                                    Text("Until TikTok audits the app, API posts stay private — " +
+                                        "share-sheet posting uses these settings as your checklist.",
+                                        color = Muted, fontSize = 12.sp)
+                                }
+                                "YouTube" -> {
+                                    Field(field("YouTube.title"),
+                                        { setField("YouTube.title", it) }, "Video title")
+                                    Spacer(Modifier.height(10.dp))
+                                    Field(field("YouTube.description"),
+                                        { setField("YouTube.description", it) },
+                                        "Description", singleLine = false, minLines = 2)
+                                    Spacer(Modifier.height(10.dp))
+                                    Field(field("YouTube.tags"),
+                                        { setField("YouTube.tags", it) }, "Tags (comma separated)")
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("Public", "Unlisted", "Private").forEach { v ->
+                                            Chip(v, field("YouTube.visibility") == v) {
+                                                setField("YouTube.visibility", v) }
+                                        }
+                                    }
+                                }
+                                "X" -> {
+                                    Field(field("X.link"),
+                                        { setField("X.link", it) }, "Link (optional)")
+                                    Text("Links cost more on X API pricing — add only if needed.",
+                                        color = Muted, fontSize = 12.sp,
+                                        modifier = Modifier.padding(top = 8.dp))
+                                }
+                                "LinkedIn" -> {
+                                    Field(field("LinkedIn.link"),
+                                        { setField("LinkedIn.link", it) }, "Article / link URL (optional)")
+                                }
+                                "Pinterest" -> {
+                                    Field(field("Pinterest.title"),
+                                        { setField("Pinterest.title", it) }, "Pin title")
+                                    Spacer(Modifier.height(10.dp))
+                                    Field(field("Pinterest.link"),
+                                        { setField("Pinterest.link", it) }, "Destination link")
+                                    Text("Board comes from your Pinterest account setup in Workspace.",
+                                        color = Muted, fontSize = 12.sp,
+                                        modifier = Modifier.padding(top = 8.dp))
+                                }
+                                "Threads" -> {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("Everyone", "Profiles you follow",
+                                            "Mentioned only").forEach { r ->
+                                            Chip("Replies: $r", field("Threads.replyControl") == r) {
+                                                setField("Threads.replyControl", r) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 SectionLabel("When")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2152,7 +2468,7 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                     Spacer(Modifier.height(10.dp))
                     CardBox(Modifier.fillMaxWidth()) {
                         Text(fmtDateTime(whenMs), fontWeight = FontWeight.SemiBold, color = Ink)
-                        Text("Your phone timezone. Stored in UTC for the server scheduler.",
+                        Text("Your phone timezone. Scheduled posts wait in Calendar.",
                             color = Muted, fontSize = 12.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(top = 10.dp)) {
@@ -2169,42 +2485,28 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                     else -> "Schedule post"
                 }, Modifier.fillMaxWidth()) {
                     when {
-                        caption.isBlank() -> toast("Write a caption first")
+                        caption.isBlank() && field("YouTube.title").isBlank() ->
+                            toast("Write a caption first")
                         selectedAccounts.isEmpty() ->
-                            toast("Add and select at least one account")
+                            toast("Select at least one connected account")
                         approval -> {
                             savePost("Needs approval"); toast("Sent to Approvals"); back() }
-                        mode == "now" -> {
-                            savePost("Ready to post")
-                            toast("Saved as Ready to post. Direct API posting arrives with " +
-                                "account connection — share into the platform app now.")
-                            shareNow() }
+                        mode == "now" -> postNow()
                         else -> {
                             savePost("Scheduled"); toast("Scheduled in Calendar"); back() }
                     }
                 }
-                Text("Post now opens the Android share sheet so you can publish into Instagram / " +
-                    "Facebook / TikTok / YouTube immediately. Scheduled posts wait in Calendar. " +
-                    "Direct API posting needs the backend OAuth connect phase (see How to connect).",
+                Text("Facebook Page text/link posts publish directly by API. Other platforms " +
+                    "open the Android share sheet so you can publish into their apps; scheduled " +
+                    "posts wait in Calendar. Direct API posting for the rest needs their " +
+                    "media-upload flows + backend OAuth phase.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
     if (showPreview) PostPreviewDialog(caption, mediaUris,
         selected.firstOrNull()?.handle ?: "", platforms) { showPreview = false }
-    deleteAccount?.let { acc ->
-        AlertDialog(onDismissRequest = { deleteAccount = null },
-            title = { Text("Remove account?") },
-            text = { Text("${acc.platform} ${acc.handle} will be removed from DigiRoom. " +
-                "Your real ${acc.platform} account is not affected.") },
-            confirmButton = { TextButton(onClick = {
-                update { it.copy(socialAccounts = it.socialAccounts.filter { x -> x.id != acc.id }) }
-                selectedAccounts = selectedAccounts - acc.id
-                deleteAccount = null; toast("Account removed")
-            }) { Text("Remove", color = Ink, fontWeight = FontWeight.SemiBold) } },
-            dismissButton = { TextButton(onClick = { deleteAccount = null }) {
-                Text("Cancel", color = Muted) } })
-    }
     if (showDate) {
         val state = rememberDatePickerState(initialSelectedDateMillis = whenMs)
         DatePickerDialog(onDismissRequest = { showDate = false }, confirmButton = {
@@ -2245,17 +2547,28 @@ fun PostRow(d: AppData, p: Post, update: ((AppData) -> AppData) -> Unit, go: (Su
                 Text(p.caption, fontSize = 15.sp, lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
                 val accs = d.socialAccounts.filter { it.id in p.accountIds }
+                if (p.platforms.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(vertical = 4.dp)) {
+                        p.platforms.forEach { PlatformIcon(it, 24) }
+                    }
+                }
                 Text((if (accs.isNotEmpty()) accs.joinToString(", ") { "${it.platform} ${it.handle}" }
                       else p.platforms.joinToString(", ")) +
                     " · ${fmtDateTime(p.epochMillis)} · " +
                     (d.brands.firstOrNull { it.id == p.brandId }?.name ?: "") +
                     (if (p.mediaUris.isNotEmpty()) " · ${p.mediaUris.size} media" else ""),
                     color = MutedOnBlack, fontSize = 13.sp, lineHeight = 17.sp)
+                val ctaSummary = p.platformFields.entries
+                    .filter { it.value.isNotBlank() && it.value != "false" }
+                    .joinToString(" · ") { "${it.key.substringBefore('.')} ${it.key.substringAfter('.')}: ${it.value}" }
+                if (ctaSummary.isNotBlank())
+                    Text(ctaSummary, color = MutedOnBlack, fontSize = 12.sp, lineHeight = 16.sp)
             }
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
                 .padding(horizontal = 11.dp, vertical = 6.dp)) {
-                Text(p.status, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TrueBlack)
+                Text(p.status, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = OnAccent)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -2274,9 +2587,9 @@ fun PostRow(d: AppData, p: Post, update: ((AppData) -> AppData) -> Unit, go: (Su
 }
 
 @Composable
-fun ApprovalsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit) {
+fun ApprovalsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
     val pending = d.posts.filter { it.status == "Needs approval" }
-    Screen("Approvals", onBack = { go(Sub.Composer(null)) }) {
+    Screen("Approvals", onBack = back) {
         Text("Nothing publishes without your yes.", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Editing after approval sends a post back here automatically once publishing is connected.",
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 8.dp))
@@ -2428,7 +2741,7 @@ fun BrandsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () ->
                         colors.forEach { c ->
                             Box(Modifier.size(34.dp).clip(CircleShape)
                                 .background(Color(android.graphics.Color.parseColor(c)))
-                                .border(if (color == c) 3.dp else 0.dp, if (color == c) Lime else Color.Transparent, CircleShape)
+                                .border(if (color == c) 3.dp else 0.dp, if (color == c) Accent else Color.Transparent, CircleShape)
                                 .clickable { color = c })
                         }
                     }
@@ -2568,8 +2881,9 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                 SectionLabel("Platform")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (SOCIAL_PLATFORMS + "General").forEach { p ->
-                        Chip(p, platform == p) { platform = p } }
+                    SOCIAL_PLATFORMS.forEach { p ->
+                        PlatformChip(p, platform == p) { platform = p } }
+                    Chip("General", platform == "General") { platform = "General" }
                 }
                 SectionLabel("Tone")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2583,7 +2897,7 @@ fun CaptionGenScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Su
                         color = Ink, modifier = Modifier.weight(1f))
                     Switch(includeHashtags, { includeHashtags = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = TrueBlack, checkedTrackColor = Lime,
+                            checkedThumbColor = OnAccent, checkedTrackColor = Accent,
                             uncheckedThumbColor = Muted, uncheckedTrackColor = Soft,
                             uncheckedBorderColor = Hairline))
                 }
@@ -2782,7 +3096,7 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
                 val line = tags.joinToString(" ")
                 CardBox(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(32.dp).clip(CircleShape).background(Lime), Alignment.Center) {
+                        Box(Modifier.size(32.dp).clip(CircleShape).background(Accent), Alignment.Center) {
                             Text("${i + 1}", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                         Spacer(Modifier.width(10.dp))
                         Text(line, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
@@ -2855,17 +3169,18 @@ fun HashtagScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
 @Composable
 fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> Unit, toast: (String) -> Unit,
                     updateStatus: String? = null, onCheckUpdate: () -> Unit = {}) {
-    val providers = listOf("Google Gemini", "OpenAI", "FASHN AI", "Replicate")
+    val providers = listOf("Google Gemini", "OpenAI", "Groq", "OpenRouter", "OpenCode", "FASHN AI", "Replicate")
     var expandedProvider by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     var pendingImport by remember { mutableStateOf<AppData?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             try {
                 val json = Store.backupEncode(d, BuildConfig.VERSION_NAME, System.currentTimeMillis())
                 context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                toast("Backup exported — keep the file private")
+                AppLog.log("Backup exported"); toast("Backup exported — keep the file private")
             } catch (e: Exception) { toast("Export failed: ${e.message}") }
         }
     }
@@ -2886,14 +3201,8 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
     Screen("Workspace") {
         LazyColumn {
             item {
-                MenuRow(Icons.Filled.Business, "Brands", d.brands.joinToString(", ") { it.name }) { go(Sub.Brands) }
-                MenuRow(Icons.Filled.Rule, "Writing Rules", "Expert Blog Writer + ${d.rules.count { it.enabled }} rules on") { go(Sub.Rules) }
-                MenuRow(Icons.Filled.CheckCircle, "Approvals", "${d.posts.count { it.status == "Needs approval" }} waiting") { go(Sub.Approvals) }
-                MenuRow(Icons.Filled.AutoMode, "Automation", "Workflows and approval gate") { go(Sub.Automation) }
-                MenuRow(Icons.Filled.Tag, "Hashtag Generator", "Caption → 6 sets of 5 hashtags") { go(Sub.Hashtag) }
                 SectionLabel("Settings")
                 MenuRow(Icons.Filled.Language, "Website", "WordPress sites for publishing") { go(Sub.Websites) }
-                MenuRow(Icons.Filled.Article, "Article Templates", "${d.templates.size} templates · dropdown in Content Studio") { go(Sub.Templates) }
                 SectionLabel("Appearance")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Light", "Dark", "System").forEach { m ->
@@ -2911,8 +3220,9 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 Text("Automatic still respects per-brand caps and the kill switch on the server. Approval is the safe default.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 SectionLabel("Default AI text provider")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Google Gemini", "OpenAI").forEach { p ->
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Ai.TEXT_PROVIDERS.forEach { p ->
                         Chip(p, d.defaultTextProvider == p) { update { it.copy(defaultTextProvider = p) } }
                     }
                 }
@@ -2931,13 +3241,14 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             item {
                 Text("Keys are stored only on this phone in this build (app-private storage), are sent only to the provider's official API, and are never shown again in full or logged. Before public release they move to encrypted storage + your backend vault. Never share a key in chat.",
                     color = Muted, fontSize = 12.sp)
+                SocialAccountsSection(d, update, toast)
                 SectionLabel("Backup")
                 Text("Export everything — brands, websites, drafts, posts, accounts, " +
                     "saved captions, API keys and settings — into one file. Import it on a " +
                     "new phone or after reinstalling to get it all back.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("⚠ The backup file contains your API keys and WordPress passwords. " +
+                Text("⚠ The backup file contains your API keys, WordPress passwords and social account tokens. " +
                     "Keep it private — never share it with anyone.",
                     color = Ink, fontSize = 13.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold)
@@ -2968,11 +3279,39 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 }
                 Text("The app checks GitHub Releases automatically on launch. When a newer release is published, it shows the feature list, downloads the APK, and opens the installer — updates install over the old app, no uninstall, no data loss.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                SectionLabel("Danger zone")
+                Text("Reset wipes everything on this phone — brands, keys, websites, " +
+                    "drafts, posts and settings — back to a fresh install. " +
+                    "Export a backup first if you might want it back.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(12.dp))
+                PillButton("Reset app", Modifier.fillMaxWidth(), dark = false) {
+                    confirmReset = true }
+                SectionLabel("App logs")
+                MenuRow(Icons.Filled.Article, "View app logs",
+                    "Events and errors for troubleshooting (no secrets)") { go(Sub.Logs) }
                 Spacer(Modifier.height(16.dp))
                 Text("DigitalRoom ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+    if (confirmReset) {
+        AlertDialog(onDismissRequest = { confirmReset = false }, containerColor = Card,
+            title = { Text("Reset DigiRoom?", fontWeight = FontWeight.SemiBold) },
+            text = { Text("ALL data on this phone will be deleted: API keys, social " +
+                "accounts, WordPress sites, drafts, scheduled posts, brands and " +
+                "settings. This cannot be undone.\n\nTip: export a backup first " +
+                "(Workspace → Backup) if you want to restore later.") },
+            confirmButton = { TextButton(onClick = {
+                confirmReset = false
+                AppLog.clear(); AppLog.log("App reset to fresh defaults")
+                update { AppData() }
+                toast("App reset — fresh start")
+            }) { Text("Reset everything", color = Color(0xFFDC2626),
+                fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) {
+                Text("Cancel", color = Ink, fontWeight = FontWeight.Bold) } })
     }
     pendingImport?.let { imp ->
         AlertDialog(onDismissRequest = { pendingImport = null }, containerColor = Card,
@@ -2994,7 +3333,7 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
             confirmButton = {
                 PillButton("Replace my data") {
                     update { imp }; pendingImport = null
-                    toast("Backup imported — welcome back")
+                    AppLog.log("Backup imported"); toast("Backup imported — welcome back")
                 }
             },
             dismissButton = {
@@ -3021,7 +3360,11 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
     val connected = savedKey.isNotBlank()
     val canList = provider != "FASHN AI"
 
-    fun saveKey() { update { it.copy(apiKeys = it.apiKeys + (provider to key.trim())) } }
+    fun saveKey() {
+        update { it.copy(apiKeys = it.apiKeys + (provider to key.trim())) }
+        AppLog.log("Provider key saved: $provider")
+    }
+    var confirmDeleteKey by remember(provider) { mutableStateOf(false) }
     fun loadModels(openMenu: Boolean, afterSave: Boolean = false) {
         busy = "load"
         scope.launch {
@@ -3057,6 +3400,7 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                 is Ai.Result.Ok -> {
                     models = r.value; statusOk = true
                     status = "✓ API key works. Showing latest ${r.value.size} models."
+                    AppLog.log("Provider test OK: $provider")
                 }
                 is Ai.Result.Err -> { statusOk = false; status = r.message }
             }
@@ -3079,9 +3423,9 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                     Text(provider, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink)
                     if (provider == d.defaultTextProvider) {
                         Spacer(Modifier.width(8.dp))
-                        Box(Modifier.clip(RoundedCornerShape(50)).background(Lime)
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Accent)
                             .padding(horizontal = 8.dp, vertical = 3.dp)) {
-                            Text("DEFAULT TEXT", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = TrueBlack) }
+                            Text("DEFAULT TEXT", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = OnAccent) }
                     }
                 }
                 Text(selectedModel.ifBlank { "No model selected" },
@@ -3089,20 +3433,35 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                     modifier = Modifier.padding(top = 3.dp))
             }
             Box(Modifier.clip(RoundedCornerShape(50))
-                .background(if (connected) Lime else Soft)
+                .background(if (connected) Accent else Soft)
                 .padding(horizontal = 10.dp, vertical = 5.dp)) {
                 Text(if (connected) "Connected" else "Not connected",
                     fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (connected) TrueBlack else Muted) }
+                    color = if (connected) OnAccent else Muted) }
             Spacer(Modifier.width(10.dp))
             Box(Modifier.size(32.dp).clip(CircleShape).background(Soft), Alignment.Center) {
                 Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                     if (expanded) "Collapse $provider" else "Expand $provider",
                     tint = Muted, modifier = Modifier.size(19.dp)) }
         }
+        if (confirmDeleteKey) DeleteKeyDialog(provider, onConfirm = {
+            update { it.copy(apiKeys = it.apiKeys - provider,
+                selectedModels = it.selectedModels - provider) }
+            key = ""; manualModel = ""; models = emptyList()
+            status = "Key deleted — not connected."; statusOk = false
+            confirmDeleteKey = false
+            AppLog.log("Provider key deleted: $provider")
+            toast("$provider key deleted")
+        }, onDismiss = { confirmDeleteKey = false })
         if (expanded) {
             Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
                 Field(key, { key = it }, "$provider API key", password = true)
+                if (provider in listOf("Groq", "OpenRouter", "OpenCode"))
+                    Text(when (provider) {
+                        "Groq" -> "Free key at console.groq.com/keys — very fast open models."
+                        "OpenRouter" -> "One key for hundreds of models — openrouter.ai/settings/keys."
+                        else -> "OpenCode Zen gateway key from opencode.ai/console (pay-as-you-go credits; unified chat endpoint, beta)."
+                    }, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Text(when {
                         connected && key.trim() == savedKey -> "✓ Key saved on this phone"
                         connected -> "Key saved — you have unsaved changes"
@@ -3115,6 +3474,12 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                     PillButton("Save key", Modifier.weight(1f)) { if (busy == null) saveKeyFlow() }
                     if (canList) PillButton(if (busy == "test") "Testing…" else "Test API",
                         Modifier.weight(1f), dark = false) { if (busy == null) testApi() }
+                }
+                if (connected) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { confirmDeleteKey = true }) {
+                        Text("Delete saved key", color = Color(0xFFDC2626),
+                            fontWeight = FontWeight.SemiBold) }
                 }
                 if (canList) {
                     Spacer(Modifier.height(8.dp))
@@ -3180,4 +3545,16 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
             }
         }
     }
+}
+
+@Composable
+fun DeleteKeyDialog(provider: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Card,
+        title = { Text("Delete $provider key?", fontWeight = FontWeight.SemiBold) },
+        text = { Text("The saved API key and selected model for $provider will be " +
+            "removed from this phone. You can paste the key again anytime.") },
+        confirmButton = { TextButton(onClick = onConfirm) {
+            Text("Delete key", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) {
+            Text("Cancel", color = Ink, fontWeight = FontWeight.Bold) } })
 }
