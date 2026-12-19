@@ -78,7 +78,7 @@ import kotlin.math.min
 data class PdfToolInfo(val id: String, val title: String, val subtitle: String, val icon: ImageVector)
 
 val PDF_TOOLS: List<PdfToolInfo> = listOf(
-    PdfToolInfo("editor", "PDF Editor", "All page-editing tools in one place", Icons.Filled.PictureAsPdf),
+    PdfToolInfo("editor", "PDF Editor", "Edit text, annotate and sign on the page", Icons.Filled.PictureAsPdf),
     PdfToolInfo("merge", "Merge PDF", "Combine PDFs into one file, in order", Icons.Filled.CallMerge),
     PdfToolInfo("split", "Split PDF", "Split by page ranges or every page", Icons.Filled.CallSplit),
     PdfToolInfo("extract", "Extract Pages", "Save selected pages as a new PDF", Icons.Filled.ContentCut),
@@ -167,7 +167,7 @@ fun formatBytes(bytes: Long): String = when {
 // ---------- File / document plumbing ----------
 class PdfPicked(val file: File, val name: String, val size: Long)
 
-private fun initPdfBox(context: Context) =
+internal fun initPdfBox(context: Context) =
     PDFBoxResourceLoader.init(context.applicationContext)
 
 private fun queryNameSize(context: Context, uri: Uri): Pair<String, Long> {
@@ -184,7 +184,7 @@ private fun queryNameSize(context: Context, uri: Uri): Pair<String, Long> {
 }
 
 /** Copy a picked document into cache so PdfBox/PdfRenderer get a seekable file. */
-private fun copyPicked(context: Context, uri: Uri, image: Boolean = false): PdfPicked {
+internal fun copyPicked(context: Context, uri: Uri, image: Boolean = false): PdfPicked {
     val (name, size) = queryNameSize(context, uri)
     val dir = File(context.cacheDir, "pdf-tools-input").apply { mkdirs() }
     val safe = pdfBaseName(name) + "." + name.substringAfterLast('.', if (image) "jpg" else "pdf")
@@ -195,7 +195,7 @@ private fun copyPicked(context: Context, uri: Uri, image: Boolean = false): PdfP
     return PdfPicked(file, name, if (size > 0) size else file.length())
 }
 
-private fun loadPdf(context: Context, file: File, password: String): PDDocument {
+internal fun loadPdf(context: Context, file: File, password: String): PDDocument {
     initPdfBox(context)
     return try {
         if (password.isEmpty()) PDDocument.load(file) else PDDocument.load(file, password)
@@ -208,10 +208,10 @@ private fun loadPdf(context: Context, file: File, password: String): PDDocument 
     }
 }
 
-private fun outDir(context: Context): File =
+internal fun outDir(context: Context): File =
     File(context.cacheDir, "exports/pdf-${System.currentTimeMillis()}").apply { mkdirs() }
 
-private fun saveDoc(doc: PDDocument, dir: File, name: String): File {
+internal fun saveDoc(doc: PDDocument, dir: File, name: String): File {
     val file = File(dir, name)
     FileOutputStream(file).use { doc.save(it) }
     return file
@@ -332,7 +332,7 @@ private fun opImagesToPdf(context: Context, images: List<PdfPicked>, pageSize: S
 }
 
 /** Decrypted temp copy so PdfRenderer can open protected PDFs. */
-private fun renderableFile(context: Context, input: PdfPicked, password: String): File {
+internal fun renderableFile(context: Context, input: PdfPicked, password: String): File {
     if (password.isEmpty()) return input.file
     val dir = outDir(context)
     loadPdf(context, input.file, password).use { doc ->
@@ -341,7 +341,7 @@ private fun renderableFile(context: Context, input: PdfPicked, password: String)
     }
 }
 
-private fun renderPage(renderer: PdfRenderer, index: Int, scale: Float): Bitmap {
+internal fun renderPage(renderer: PdfRenderer, index: Int, scale: Float): Bitmap {
     renderer.openPage(index).use { page ->
         val bmp = Bitmap.createBitmap(
             max(1, (page.width * scale).toInt()), max(1, (page.height * scale).toInt()),
@@ -546,7 +546,7 @@ private fun mimeOf(file: File): String = when (file.extension.lowercase()) {
 }
 
 /** Save outputs into Downloads (API 29+ MediaStore). Returns count saved. */
-private fun saveToDownloads(context: Context, files: List<File>): Int {
+internal fun saveToDownloads(context: Context, files: List<File>): Int {
     if (Build.VERSION.SDK_INT < 29) return 0
     var saved = 0
     for (file in files) {
@@ -571,7 +571,7 @@ private fun saveToDownloads(context: Context, files: List<File>): Int {
     return saved
 }
 
-private fun shareFiles(context: Context, files: List<File>) {
+internal fun shareFiles(context: Context, files: List<File>) {
     val uris = files.map {
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }
     val intent = if (uris.size == 1) {
@@ -596,21 +596,9 @@ fun PdfToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
     val scope = rememberCoroutineScope()
 
     if (toolId == "editor") {
-        Screen("PDF Editor", onBack = back) {
-            LazyColumn(state = rememberRestoredLazyListState("pdf-editor"),
-                modifier = Modifier.fillMaxSize()) {
-                item {
-                    Text("Edit PDF pages on-device — pick a job. Files never leave your phone.",
-                        color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
-                    Spacer(Modifier.height(16.dp))
-                }
-                items(PDF_TOOLS.filter { it.id != "editor" },
-                    key = { it.id }, contentType = { "pdf-tool" }) { tool ->
-                    MenuRow(tool.icon, tool.title, tool.subtitle) { go(Sub.PdfTool(tool.id)) }
-                }
-                item { Spacer(Modifier.height(20.dp)) }
-            }
-        }
+        // Real on-page editor (PdfEditor.kt) — no duplicate hub list here;
+        // the other PDF tools stay as their own tiles in PDF Tools.
+        PdfEditorScreen(update, back, toast)
         return
     }
 

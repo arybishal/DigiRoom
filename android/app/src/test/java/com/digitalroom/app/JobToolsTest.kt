@@ -20,10 +20,117 @@ class JobToolsTest {
         languages = "Nepali (Native), English (Fluent)"
     )
 
-    @Test fun templates15To20Unique() {
-        assertTrue(CV_TEMPLATES.size in 15..20)
+    @Test fun templates35UniqueAtsPhotoEuropass() {
+        assertEquals(35, CV_TEMPLATES.size)
         assertEquals(CV_TEMPLATES.size, CV_TEMPLATES.map { it.id }.distinct().size)
         assertEquals("classic-ats", cvTemplate("unknown-id").id)
+        // Original ATS templates remain; premium photo + Europass added.
+        assertTrue(CV_TEMPLATES.count { it.category == "ATS" } >= 3)
+        assertTrue(CV_TEMPLATES.any { it.id == "classic-ats" })
+        assertTrue(CV_TEMPLATES.count { it.photo } >= 6)
+        assertEquals(3, CV_TEMPLATES.count { it.europass })
+        assertTrue(CV_TEMPLATES.filter { it.europass }
+            .all { it.category == "Europass" && it.accentName == "Europass Blue" })
+        // Selecting a photo/Europass template applies its traits.
+        val applied = applyCvTemplate(cv, cvTemplate("europass-classic"))
+        assertEquals("europass", applied.cvMode)
+        assertTrue(applied.showPhoto)
+        assertEquals("Europass Blue", applied.accent)
+        assertEquals("standard",
+            applyCvTemplate(applied, cvTemplate("classic-ats")).cvMode)
+    }
+
+    @Test fun europassSectionsAndCefrGrid() {
+        assertEquals(listOf("Personal information", "Work experience",
+            "Education and training", "Language skills", "Digital skills",
+            "Additional information"), EUROPASS_SECTIONS)
+        assertEquals(listOf("A1", "A2", "B1", "B2", "C1", "C2"), CEFR_LEVELS)
+        assertEquals(listOf("Listening", "Reading", "Spoken", "Writing"), CEFR_SKILLS)
+        assertEquals("B2", normalizeCefr(" b2 "))
+        assertEquals("", normalizeCefr("fluent"))
+        val eu = cv.copy(templateId = "europass-classic", cvMode = "europass",
+            dateOfBirth = "1 Jan 1998", nationality = "Nepali",
+            address = "Kathmandu, Nepal", motherTongue = "Nepali",
+            languageSkills = listOf(EuropassLanguage("l1", "English",
+                "B2", "C1", "B2", "B1")),
+            digitalSkills = "Canva, WordPress",
+            additionalInfo = "Driving licence: B")
+        assertTrue(isEuropass(eu))
+        val text = cvPlainText(eu) // Europass branch, fixed section order
+        assertTrue(text.contains("PERSONAL INFORMATION"))
+        assertTrue(text.contains("EDUCATION AND TRAINING"))
+        assertTrue(text.contains("Mother tongue: Nepali"))
+        assertTrue(text.contains(
+            "English — Listening B2 · Reading C1 · Spoken B2 · Writing B1"))
+        assertTrue(text.contains("DIGITAL SKILLS"))
+        assertTrue(text.contains("ADDITIONAL INFORMATION"))
+        assertTrue(text.indexOf("WORK EXPERIENCE") <
+            text.indexOf("LANGUAGE SKILLS"))
+        assertTrue(cvFileName(eu).endsWith("_Europass_CV.pdf"))
+        // Demo sample carries Europass data for preview/demo autofill.
+        val demo = cvPreviewSample("europass-modern")
+        assertTrue(demo.languageSkills.isNotEmpty())
+        assertTrue(demo.digitalSkills.isNotBlank() && demo.showPhoto)
+    }
+
+    @Test fun europassStoreRoundTripAndOldDefaults() {
+        val eu = cv.copy(cvMode = "europass", nationality = "Nepali",
+            motherTongue = "Nepali", digitalSkills = "SEO tools",
+            additionalInfo = "Volunteer",
+            languageSkills = listOf(EuropassLanguage("l1", "German",
+                "A2", "A2", "A1", "A1")))
+        val back = Store.decode(Store.encode(AppData(cvs = listOf(eu)))).cvs[0]
+        assertEquals("europass", back.cvMode)
+        assertEquals("Nepali", back.nationality)
+        assertEquals("German", back.languageSkills[0].language)
+        assertEquals("A1", back.languageSkills[0].writing)
+        assertEquals("SEO tools", back.digitalSkills)
+        // Old JSON without Europass fields decodes with defaults.
+        val old = Store.decode(JSONObject(
+            """{"cvs":[{"id":"x","fullName":"Old CV"}]}""")).cvs[0]
+        assertEquals("standard", old.cvMode)
+        assertTrue(old.languageSkills.isEmpty())
+        assertEquals("", old.digitalSkills)
+    }
+
+    @Test fun autofillMergeAndEuropassParse() {
+        val ai = parseAiCv("""
+            ===SUMMARY===
+            AI summary.
+            ===SKILLS===
+            SEO, Canva
+            ===DIGITAL===
+            WordPress, Analytics
+            ===ADDITIONAL===
+            Driving licence: B
+            ===LANGUAGES_CEFR===
+            English | B2 | C1 | B2 | [level]
+            ===PERSONAL===
+            Nationality: Nepali
+            MotherTongue: Nepali
+        """.trimIndent(), blankCv())
+        assertEquals("WordPress, Analytics", ai.digitalSkills)
+        assertEquals("B2", ai.languageSkills[0].listening)
+        assertEquals("", ai.languageSkills[0].writing) // placeholder dropped
+        assertEquals("Nepali", ai.nationality)
+        // User-typed fields win; blanks get filled.
+        val mine = cv.copy(summary = "My own summary.", digitalSkills = "")
+        val merged = mergeAutofill(mine, ai)
+        assertEquals("My own summary.", merged.summary)
+        assertEquals("WordPress, Analytics", merged.digitalSkills)
+        assertEquals(cv.experience, merged.experience)
+        assertTrue(cvAutofillPrompt(mine, "3 years marketing")
+            .contains("3 years marketing"))
+        assertTrue(cvAutofillPrompt(mine, "").contains("Never invent"))
+    }
+
+    @Test fun fixWithAiPromptKeepsFacts() {
+        val prompt = fixWithAiPrompt("professional summary",
+            "i has 3 year experiance at Agency", "Digital Marketer")
+        assertTrue(prompt.contains("grammar"))
+        assertTrue(prompt.contains("keep every fact exactly"))
+        assertTrue(prompt.contains("Return ONLY the corrected text"))
+        assertTrue(prompt.contains("i has 3 year experiance at Agency"))
     }
 
     @Test fun plainTextHasStandardHeadings() {

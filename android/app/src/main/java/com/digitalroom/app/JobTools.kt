@@ -48,9 +48,10 @@ import java.io.File
 
 // =====================================================================
 // Job — CV / Resume Maker + Cover Letter Maker.
-// 18 ATS-friendly templates, AI generate from minimal details, AI
-// fill/rewrite per box, honest heuristic ATS keyword check, styled
-// selectable-text PDF export. AI uses the user's default provider/key;
+// 35 templates (ATS-safe, premium/photo, Europass), AI generate/autofill
+// from minimal details, AI fill + Fix-with-AI per box, honest heuristic
+// ATS keyword check, styled selectable-text PDF export (incl. Europass).
+// AI uses the user's default provider/key;
 // nothing is invented about the user — prompts forbid fake employers,
 // dates, degrees or metrics the user did not provide.
 // =====================================================================
@@ -60,7 +61,14 @@ data class CvTemplate(
     val headerCenter: Boolean = false, val darkHeader: Boolean = false,
     val sidebar: Boolean = false, val compact: Boolean = false,
     val nameSize: Float = 24f, val bodySize: Float = 10.5f,
-    val headingRule: Boolean = true
+    val headingRule: Boolean = true,
+    // v0.9.2 premium/Europass traits (all defaulted; old templates unchanged).
+    val photo: Boolean = false,        // photo-forward: selecting turns photo on
+    val europass: Boolean = false,     // Europe-standard sections + CEFR grid
+    val skillChips: Boolean = false,   // skills as chips/dots, not a comma line
+    val timeline: Boolean = false,     // accent dots on experience entries
+    val accentName: String = "",       // suggested accent applied on select
+    val fontName: String = ""          // suggested font applied on select
 )
 
 val CV_TEMPLATES: List<CvTemplate> = listOf(
@@ -81,8 +89,100 @@ val CV_TEMPLATES: List<CvTemplate> = listOf(
     CvTemplate("compact-1page", "Compact 1-Page", "Compact", "Tight spacing to fit one page.", compact = true, nameSize = 21f, bodySize = 9.5f),
     CvTemplate("elegant", "Elegant", "Professional", "Refined centered header, thin rules.", headerCenter = true, nameSize = 26f),
     CvTemplate("bold", "Bold", "Creative", "Big name, strong section headings.", nameSize = 30f, bodySize = 11f),
-    CvTemplate("simple", "Simple", "Minimal", "Plain and honest — works everywhere.", compact = true, headingRule = false)
+    CvTemplate("simple", "Simple", "Minimal", "Plain and honest — works everywhere.", compact = true, headingRule = false),
+    // ---- v0.9.2 premium 2026-27 templates (photo-forward where marked) ----
+    CvTemplate("ats-2026", "ATS 2026", "ATS", "2026 ATS standard: quantified bullets, links, one clean column.", nameSize = 26f, accentName = "Navy"),
+    CvTemplate("aurora-sidebar", "Aurora Sidebar", "Premium", "Photo sidebar with skills and contact, airy main column.", sidebar = true, photo = true, skillChips = true, accentName = "Teal"),
+    CvTemplate("midnight-executive", "Midnight Executive", "Premium", "Dark photo header band for senior and leadership roles.", darkHeader = true, photo = true, timeline = true, nameSize = 28f, accentName = "Navy"),
+    CvTemplate("studio-portfolio", "Studio Portfolio", "Creative", "Centered photo header, portfolio links first — for designers/creators.", headerCenter = true, headingRule = false, photo = true, accentName = "Burgundy"),
+    CvTemplate("nordic-minimal", "Nordic Minimal", "Minimal", "Scandinavian white space, skill chips, quiet slate headings.", headingRule = false, skillChips = true, accentName = "Slate"),
+    CvTemplate("tech-stack", "Tech Stack 2026", "Tech", "Mono type, stack chips and projects forward for engineers.", bodySize = 10f, skillChips = true, accentName = "Teal", fontName = "Mono"),
+    CvTemplate("product-lead", "Product Lead", "Professional", "Timeline experience and outcome chips for PM/product roles.", skillChips = true, timeline = true, accentName = "Navy"),
+    CvTemplate("data-analyst", "Data Analyst", "Tech", "Tools and metrics stand out, precise grid feel.", skillChips = true, bodySize = 10f, accentName = "Forest"),
+    CvTemplate("hospitality-photo", "Hospitality Photo", "Photo", "Warm photo header for hotels, F&B and customer-facing roles.", darkHeader = true, photo = true, accentName = "Burgundy"),
+    CvTemplate("healthcare-pro", "Healthcare Pro", "Healthcare", "Photo, certifications and clinical timeline kept clear.", photo = true, timeline = true, accentName = "Teal"),
+    CvTemplate("remote-global", "Remote Global", "Premium", "Timezone, links and async skills forward for remote roles.", skillChips = true, accentName = "Navy"),
+    CvTemplate("graduate-plus", "Graduate Plus", "Fresher", "Photo, projects and skill chips first for new graduates.", compact = true, photo = true, skillChips = true, accentName = "Teal"),
+    CvTemplate("luxury-serif", "Luxury Serif", "Premium", "Refined serif, centered header — hospitality, retail, legal.", headerCenter = true, headingRule = false, nameSize = 27f, accentName = "Burgundy", fontName = "Serif"),
+    CvTemplate("gulf-professional", "Gulf Professional", "Photo", "Photo sidebar layout expected across UAE/Gulf hiring.", sidebar = true, photo = true, accentName = "Navy"),
+    // ---- Europass (Europe standard; original blue layout, no official logo) ----
+    CvTemplate("europass-classic", "Europass Classic", "Europass", "Europe standard: personal info, CEFR language grid, digital skills.", photo = true, europass = true, accentName = "Europass Blue"),
+    CvTemplate("europass-modern", "Europass Modern", "Europass", "Europass sections with a blue sidebar for personal details.", sidebar = true, photo = true, europass = true, accentName = "Europass Blue"),
+    CvTemplate("europass-compact", "Europass Compact", "Europass", "Compact Europass for long histories — same sections, tighter fit.", compact = true, photo = true, europass = true, bodySize = 10f, accentName = "Europass Blue")
 )
+
+/** Apply a template's suggested photo/accent/font/mode when it is selected. */
+fun applyCvTemplate(cv: CvDocument, t: CvTemplate): CvDocument = cv.copy(
+    templateId = t.id,
+    cvMode = if (t.europass) "europass" else "standard",
+    showPhoto = if (t.photo) true else cv.showPhoto,
+    accent = t.accentName.ifBlank { cv.accent },
+    fontFamily = t.fontName.ifBlank { cv.fontFamily })
+
+// ---------- Europass (Europe standard sections + CEFR) ----------
+val EUROPASS_SECTIONS = listOf("Personal information", "Work experience",
+    "Education and training", "Language skills", "Digital skills",
+    "Additional information")
+val CEFR_LEVELS = listOf("A1", "A2", "B1", "B2", "C1", "C2")
+val CEFR_SKILLS = listOf("Listening", "Reading", "Spoken", "Writing")
+const val EUROPASS_BLUE_ARGB = 0xFF004494.toInt()
+fun normalizeCefr(level: String): String =
+    level.trim().uppercase().takeIf { it in CEFR_LEVELS } ?: ""
+fun isEuropass(cv: CvDocument): Boolean =
+    cvTemplate(cv.templateId).europass || cv.cvMode == "europass"
+fun europassLanguageLine(l: EuropassLanguage): String =
+    "${l.language} — Listening ${normalizeCefr(l.listening).ifBlank { "-" }} · " +
+        "Reading ${normalizeCefr(l.reading).ifBlank { "-" }} · " +
+        "Spoken ${normalizeCefr(l.spoken).ifBlank { "-" }} · " +
+        "Writing ${normalizeCefr(l.writing).ifBlank { "-" }}"
+
+/** Europass plain text in the fixed Europe-standard section order. */
+fun europassPlainText(cv: CvDocument): String {
+    val sb = StringBuilder()
+    sb.appendLine("CURRICULUM VITAE")
+    sb.appendLine(cv.fullName.ifBlank { "Your Name" })
+    if (cv.jobTitle.isNotBlank()) sb.appendLine(cv.jobTitle)
+    fun section(title: String, body: String) {
+        if (body.isNotBlank()) {
+            sb.appendLine(); sb.appendLine(title.uppercase()); sb.appendLine(body.trim())
+        }
+    }
+    fun entries(title: String, list: List<CvEntry>) {
+        val real = list.filter {
+            it.heading.isNotBlank() || it.organization.isNotBlank() || it.bullets.isNotBlank() }
+        if (real.isEmpty()) return
+        sb.appendLine(); sb.appendLine(title.uppercase())
+        real.forEach { e ->
+            val head = listOf(e.heading, e.organization)
+                .filter { it.isNotBlank() }.joinToString(" — ")
+            val meta = listOf(e.period, e.location)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            if (meta.isNotBlank()) sb.appendLine(meta)
+            if (head.isNotBlank()) sb.appendLine(head)
+            e.bullets.lines().map { it.trim().removePrefix("-").removePrefix("•").trim() }
+                .filter { it.isNotBlank() }.forEach { sb.appendLine("- $it") }
+        }
+    }
+    section(EUROPASS_SECTIONS[0], listOf(
+        cv.address, cv.location, cv.phone, cv.email, cv.links,
+        if (cv.dateOfBirth.isNotBlank()) "Date of birth: ${cv.dateOfBirth}" else "",
+        if (cv.nationality.isNotBlank()) "Nationality: ${cv.nationality}" else "",
+        cv.summary).filter { it.isNotBlank() }.joinToString("\n"))
+    entries(EUROPASS_SECTIONS[1], cv.experience)
+    entries(EUROPASS_SECTIONS[2], cv.education)
+    section(EUROPASS_SECTIONS[3], buildList {
+        if (cv.motherTongue.isNotBlank()) add("Mother tongue: ${cv.motherTongue}")
+        cv.languageSkills.filter { it.language.isNotBlank() }
+            .forEach { add(europassLanguageLine(it)) }
+        if (cv.languageSkills.none { it.language.isNotBlank() } &&
+            cv.languages.isNotBlank()) add(cv.languages)
+    }.joinToString("\n"))
+    section(EUROPASS_SECTIONS[4],
+        cv.digitalSkills.ifBlank { cvSkillsText(cv) })
+    section(EUROPASS_SECTIONS[5], listOf(cv.additionalInfo, cv.certifications)
+        .filter { it.isNotBlank() }.joinToString("\n"))
+    return sb.toString().trim()
+}
 
 fun cvTemplate(id: String): CvTemplate = CV_TEMPLATES.firstOrNull { it.id == id } ?: CV_TEMPLATES[0]
 
@@ -110,7 +210,8 @@ val CV_SPACINGS = listOf("Compact", "Normal", "Airy")
 val CV_ACCENTS: List<Pair<String, Int>> = listOf(
     "Black" to 0xFF111111.toInt(), "Navy" to 0xFF1E3A5F.toInt(),
     "Teal" to 0xFF0F766E.toInt(), "Burgundy" to 0xFF7F1D2D.toInt(),
-    "Slate" to 0xFF475569.toInt(), "Forest" to 0xFF14532D.toInt())
+    "Slate" to 0xFF475569.toInt(), "Forest" to 0xFF14532D.toInt(),
+    "Europass Blue" to EUROPASS_BLUE_ARGB)
 fun cvAccentArgb(name: String): Int =
     CV_ACCENTS.firstOrNull { it.first == name }?.second ?: CV_ACCENTS[0].second
 fun cvAccentColor(name: String): Color = Color(cvAccentArgb(name))
@@ -218,10 +319,12 @@ Sincerely,
 
 fun blankCv(): CvDocument = CvDocument(
     id = newId(), createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis(),
-    experience = listOf(CvEntry(newId())), education = listOf(CvEntry(newId()))
+    experience = listOf(CvEntry(newId())), education = listOf(CvEntry(newId())),
+    languageSkills = listOf(EuropassLanguage(newId()))
 )
 
 fun cvPlainText(cv: CvDocument): String {
+    if (isEuropass(cv)) return europassPlainText(cv)
     val sb = StringBuilder()
     sb.appendLine(cv.fullName.ifBlank { "Your Name" })
     if (cv.jobTitle.isNotBlank()) sb.appendLine(cv.jobTitle)
@@ -400,6 +503,17 @@ fun cvGeneratePrompt(name: String, jobTitle: String, years: String, skills: Stri
     One per line, or leave empty.
     ===LANGUAGES===
     Comma-separated, or leave empty.
+    ===DIGITAL===
+    Digital skills (tools/software), or leave empty.
+    ===ADDITIONAL===
+    Additional information (driving licence, hobbies, volunteering), or leave empty.
+    ===LANGUAGES_CEFR===
+    One language per line exactly: Language | Listening | Reading | Spoken | Writing
+    Levels are CEFR A1, A2, B1, B2, C1 or C2 — only if the user stated a level,
+    otherwise use [level]. Leave empty if no languages were provided.
+    ===PERSONAL===
+    Only facts the user provided, one per line as Key: value, keys limited to
+    DateOfBirth, Nationality, Address, MotherTongue. Leave empty otherwise.
     $CV_RULES
 """.trimIndent()
 
@@ -429,6 +543,22 @@ fun cvQuantifiedPrompt(current: String, jobTitle: String): String = """
     Keep bullets as "- " lines, one achievement per line, no explanation.
     Input:
     $current
+""".trimIndent()
+
+/** Editor "Autofill with AI": fill the draft from the user's own details. */
+fun cvAutofillPrompt(cv: CvDocument, details: String): String = """
+    Autofill this ${if (isEuropass(cv)) "Europass " else ""}CV from the user's details below.
+    Current draft (keep every real fact already in it):
+    ${cvPlainText(cv).take(3500)}
+    User details / instructions:
+    ${details.ifBlank { "(none extra — use the current draft only)" }}
+
+    Output EXACTLY the section-marker format: ===SUMMARY===, ===SKILLS===,
+    ===EXPERIENCE===, ===PROJECTS===, ===EDUCATION===, ===CERTIFICATIONS===,
+    ===LANGUAGES===, ===DIGITAL===, ===ADDITIONAL===, ===LANGUAGES_CEFR===,
+    ===PERSONAL=== (same entry/CEFR/personal formats as a CV draft).
+    Fill empty or weak sections from the details; do not drop real facts from
+    the current draft. $CV_RULES
 """.trimIndent()
 
 fun coverLetterPrompt(jobTitle: String, company: String, jobDescription: String,
@@ -469,27 +599,355 @@ fun parseAiCv(text: String, base: CvDocument): CvDocument {
     }
     val exp = entries(sections["EXPERIENCE"])
     val edu = entries(sections["EDUCATION"])
+    val cefr = sections["LANGUAGES_CEFR"]?.lines().orEmpty().mapNotNull { line ->
+        val parts = line.split("|").map { it.trim() }
+        if (parts.size < 5 || parts[0].isBlank()) null else EuropassLanguage(
+            newId(), parts[0], normalizeCefr(parts[1]), normalizeCefr(parts[2]),
+            normalizeCefr(parts[3]), normalizeCefr(parts[4]))
+    }
+    val personal = sections["PERSONAL"]?.lines().orEmpty().mapNotNull { line ->
+        val i = line.indexOf(':')
+        if (i <= 0) null else line.take(i).trim().lowercase() to
+            line.drop(i + 1).trim()
+    }.toMap()
+    fun personalField(key: String, current: String): String =
+        personal[key]?.takeIf { it.isNotBlank() && !it.startsWith("[") } ?: current
     return base.copy(
         summary = sections["SUMMARY"]?.trim()?.ifBlank { base.summary } ?: base.summary,
         skills = sections["SKILLS"]?.trim()?.ifBlank { base.skills } ?: base.skills,
         experience = exp.ifEmpty { base.experience },
         projects = entries(sections["PROJECTS"]).ifEmpty { base.projects },
         education = edu.ifEmpty { base.education },
-        certifications = sections["CERTIFICATIONS"]?.trim() ?: base.certifications,
-        languages = sections["LANGUAGES"]?.trim() ?: base.languages,
+        certifications = sections["CERTIFICATIONS"]?.trim()?.ifBlank { base.certifications }
+            ?: base.certifications,
+        languages = sections["LANGUAGES"]?.trim()?.ifBlank { base.languages }
+            ?: base.languages,
+        digitalSkills = sections["DIGITAL"]?.trim()?.ifBlank { base.digitalSkills }
+            ?: base.digitalSkills,
+        additionalInfo = sections["ADDITIONAL"]?.trim()?.ifBlank { base.additionalInfo }
+            ?: base.additionalInfo,
+        languageSkills = cefr.ifEmpty { base.languageSkills },
+        dateOfBirth = personalField("dateofbirth", base.dateOfBirth),
+        nationality = personalField("nationality", base.nationality),
+        address = personalField("address", base.address),
+        motherTongue = personalField("mothertongue", base.motherTongue),
         updatedAt = System.currentTimeMillis()
     )
 }
 
+/**
+ * Autofill merge: the user's own typed content always wins; AI only fills
+ * blanks (entries count as blank when every entry is empty). Identity,
+ * template and design fields stay exactly as the user left them.
+ */
+fun mergeAutofill(base: CvDocument, ai: CvDocument): CvDocument {
+    fun keep(mine: String, filled: String) = mine.ifBlank { filled }
+    fun <T> keepEntries(mine: List<T>, filled: List<T>, blank: (T) -> Boolean) =
+        if (mine.any { !blank(it) }) mine else filled.ifEmpty { mine }
+    val entryBlank = { e: CvEntry ->
+        e.heading.isBlank() && e.organization.isBlank() && e.bullets.isBlank() }
+    return base.copy(
+        summary = keep(base.summary, ai.summary),
+        skills = keep(base.skills, ai.skills),
+        experience = keepEntries(base.experience, ai.experience, entryBlank),
+        projects = keepEntries(base.projects, ai.projects, entryBlank),
+        education = keepEntries(base.education, ai.education, entryBlank),
+        certifications = keep(base.certifications, ai.certifications),
+        languages = keep(base.languages, ai.languages),
+        digitalSkills = keep(base.digitalSkills, ai.digitalSkills),
+        additionalInfo = keep(base.additionalInfo, ai.additionalInfo),
+        languageSkills = keepEntries(base.languageSkills, ai.languageSkills) {
+            it.language.isBlank() },
+        dateOfBirth = keep(base.dateOfBirth, ai.dateOfBirth),
+        nationality = keep(base.nationality, ai.nationality),
+        address = keep(base.address, ai.address),
+        motherTongue = keep(base.motherTongue, ai.motherTongue),
+        updatedAt = System.currentTimeMillis())
+}
+
 fun cvFileName(cv: CvDocument): String =
     (cv.fullName.ifBlank { "CV" }.replace(Regex("[^A-Za-z0-9 ]"), "").trim()
-        .replace(Regex("\\s+"), "_").ifBlank { "CV" }) + "_CV.pdf"
+        .replace(Regex("\\s+"), "_").ifBlank { "CV" }) +
+        if (isEuropass(cv)) "_Europass_CV.pdf" else "_CV.pdf"
 
 // ---------- Styled PDF export (real selectable text = ATS-readable) ----------
 // #14: honours section order, font family/scale (clamped), spacing, accent,
 // optional photo (circle-cropped, initials fallback) and skill ratings.
 // Anti-aliased paints, widow control on headings, page-number footer.
+// ---------- Europass PDF (Europe-standard sections, original blue layout;
+// no official Europass logo/branding is reproduced) ----------
+fun writeEuropassPdf(context: Context, cv: CvDocument): File {
+    val t = cvTemplate(cv.templateId)
+    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    val file = File(dir, cvFileName(cv))
+    val doc = PdfDocument()
+    val pageW = 595; val pageH = 842 // A4 @72dpi
+    val scale = cv.fontScale.coerceIn(0.9f, 1.1f)
+    val compact = t.compact || cv.spacing == "Compact"
+    val margin = if (compact) 40f else 48f
+    val blue = EUROPASS_BLUE_ARGB
+    val grey = 0xFF555555.toInt()
+    val face = cvTypeface(cv.fontFamily)
+    val bodySize = t.bodySize * scale
+    fun paint(size: Float, color: Int, bold: Boolean = false) = Paint().apply {
+        textSize = size; this.color = color; isAntiAlias = true
+        typeface = Typeface.create(face, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+    val namePaint = paint(22f * scale, blue, bold = true)
+    val titlePaint = paint(bodySize + 2f, grey)
+    val headPaint = paint(bodySize + 2f, blue, bold = true)
+    val bodyPaint = paint(bodySize, 0xFF222222.toInt())
+    val smallPaint = paint(bodySize - 0.5f, grey)
+    val boldPaint = paint(bodySize, 0xFF222222.toInt(), bold = true)
+    val labelPaint = paint(bodySize - 0.5f, blue, bold = true)
+    val whitePaint = paint(bodySize, 0xFFFFFFFF.toInt())
+    val whiteBold = paint(bodySize, 0xFFFFFFFF.toInt(), bold = true)
+    val whiteName = paint(22f * scale, 0xFFFFFFFF.toInt(), bold = true)
+    val rulePaint = Paint().apply { color = blue; strokeWidth = 1.4f; isAntiAlias = true }
+    val gridPaint = Paint().apply {
+        color = 0xFFB9C9DE.toInt(); strokeWidth = 0.7f; isAntiAlias = true
+        style = Paint.Style.STROKE
+    }
+    val lineH = bodySize * if (compact) 1.35f else 1.5f
+
+    var pageNum = 0
+    lateinit var canvas: Canvas
+    var y = margin
+    var currentPage: PdfDocument.Page? = null
+    fun startPage() {
+        pageNum++
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+        currentPage = page; canvas = page.canvas; y = margin
+    }
+    fun endPage() {
+        val page = currentPage ?: return
+        val footer = listOf(cv.fullName.ifBlank { "CV" }, "Europass-style CV", "Page $pageNum")
+            .joinToString("  ·  ")
+        canvas.drawText(footer, (pageW - smallPaint.measureText(footer)) / 2,
+            pageH - margin * 0.55f, smallPaint)
+        doc.finishPage(page); currentPage = null
+    }
+    fun wrap(text: String, paint: Paint, maxWidth: Float): List<String> {
+        val out = mutableListOf<String>()
+        text.lines().forEach { raw ->
+            if (raw.isBlank()) { out.add(""); return@forEach }
+            var rest = raw.trim()
+            while (rest.isNotEmpty()) {
+                val n = paint.breakText(rest, true, maxWidth, null)
+                if (n <= 0) break
+                var cut = n
+                if (cut < rest.length) {
+                    val space = rest.lastIndexOf(' ', cut)
+                    if (space > 0) cut = space
+                }
+                out.add(rest.substring(0, cut).trimEnd())
+                rest = rest.substring(cut).trimStart()
+            }
+        }
+        return out
+    }
+    fun ensure(space: Float) {
+        if (y + space > pageH - margin) { endPage(); startPage() }
+    }
+    fun drawLines(text: String, paint: Paint, x: Float, maxWidth: Float) {
+        wrap(text, paint, maxWidth).forEach { line ->
+            ensure(lineH)
+            if (line.isNotBlank()) canvas.drawText(line, x, y, paint)
+            y += lineH
+        }
+    }
+    fun heading(title: String) {
+        ensure(lineH * 3.2f)
+        y += lineH * 0.9f
+        canvas.drawText(title.uppercase(), margin, y, headPaint)
+        y += lineH * 0.45f
+        canvas.drawLine(margin, y, pageW - margin, y, rulePaint)
+        y += lineH * 0.95f
+    }
+    // Europass signature: dates in a left column, details on the right.
+    fun entryRows(list: List<CvEntry>) {
+        val real = list.filter {
+            it.heading.isNotBlank() || it.organization.isNotBlank() || it.bullets.isNotBlank() }
+        if (real.isEmpty()) return
+        val periodW = 108f
+        val contentX = margin + periodW + 14f
+        val contentW = pageW - margin - contentX
+        real.forEach { e ->
+            ensure(lineH * 3f)
+            val startY = y; val startPageNum = pageNum
+            var periodY = y
+            val meta = listOf(e.period, e.location).filter { it.isNotBlank() }
+                .joinToString("\n")
+            wrap(meta, labelPaint, periodW).forEach { line ->
+                if (line.isNotBlank()) canvas.drawText(line, margin, periodY, labelPaint)
+                periodY += lineH
+            }
+            if (e.heading.isNotBlank()) drawLines(e.heading, boldPaint, contentX, contentW)
+            if (e.organization.isNotBlank())
+                drawLines(e.organization, bodyPaint, contentX, contentW)
+            e.bullets.lines().map { it.trim().removePrefix("-").removePrefix("•").trim() }
+                .filter { it.isNotBlank() }.forEach { b ->
+                    wrap(b, bodyPaint, contentW - 14f).forEachIndexed { i, line ->
+                        ensure(lineH)
+                        if (i == 0) canvas.drawText("•", contentX, y, bodyPaint)
+                        canvas.drawText(line, contentX + 14f, y, bodyPaint)
+                        y += lineH
+                    }
+                }
+            if (pageNum == startPageNum && periodY > y) y = periodY
+            if (y < startY) y = margin + lineH
+            y += lineH * 0.45f
+        }
+    }
+    fun personalRows(rows: List<Pair<String, String>>, x: Float, maxWidth: Float,
+                     label: Paint, value: Paint) {
+        val labelW = 118f
+        rows.filter { it.second.isNotBlank() }.forEach { (k, v) ->
+            ensure(lineH)
+            val rowY = y
+            canvas.drawText(k, x, rowY, label)
+            wrap(v, value, maxWidth - labelW).forEach { line ->
+                ensure(lineH)
+                if (line.isNotBlank()) canvas.drawText(line, x + labelW, y, value)
+                y += lineH
+            }
+            if (y <= rowY) y = rowY + lineH
+        }
+    }
+    fun drawPhotoRect(x: Float, top: Float, w: Float, h: Float) {
+        val bmp = if (cv.photoUri.isNotBlank()) try {
+            context.contentResolver.openInputStream(Uri.parse(cv.photoUri))?.use {
+                BitmapFactory.decodeStream(it)
+            }
+        } catch (e: Exception) { null } else null
+        val dst = RectF(x, top, x + w, top + h)
+        if (bmp != null) {
+            val side = minOf(bmp.width, (bmp.height * w / h).toInt().coerceAtLeast(1))
+            val srcH = (side * h / w).toInt().coerceAtMost(bmp.height)
+            val src = Rect((bmp.width - side) / 2, (bmp.height - srcH) / 2,
+                (bmp.width + side) / 2, (bmp.height + srcH) / 2)
+            canvas.save()
+            canvas.clipPath(Path().apply {
+                addRoundRect(dst, 8f, 8f, Path.Direction.CW) })
+            canvas.drawBitmap(bmp, src, dst,
+                Paint().apply { isAntiAlias = true; isFilterBitmap = true })
+            canvas.restore()
+        } else {
+            canvas.drawRoundRect(dst, 8f, 8f, Paint().apply {
+                color = blue; isAntiAlias = true })
+            val initials = cvInitials(cv.fullName)
+            val p = paint(w * 0.36f, 0xFFFFFFFF.toInt(), bold = true)
+            canvas.drawText(initials, x + (w - p.measureText(initials)) / 2,
+                top + h / 2 + w * 0.13f, p)
+        }
+    }
+    fun cefrGrid() {
+        val rows = cv.languageSkills.filter { it.language.isNotBlank() }
+        if (cv.motherTongue.isNotBlank())
+            drawLines("Mother tongue: ${cv.motherTongue}", bodyPaint, margin, pageW - margin * 2)
+        if (rows.isEmpty()) {
+            if (cv.languages.isNotBlank())
+                drawLines(cv.languages, bodyPaint, margin, pageW - margin * 2)
+            return
+        }
+        val totalW = pageW - margin * 2
+        val langW = totalW * 0.32f
+        val colW = (totalW - langW) / CEFR_SKILLS.size
+        val rowH = lineH * 1.35f
+        fun gridRow(cells: List<String>, header: Boolean) {
+            ensure(rowH + lineH * 0.4f)
+            val top = y - lineH * 0.85f
+            if (header) canvas.drawRect(margin, top, margin + totalW, top + rowH,
+                Paint().apply { color = blue })
+            var cx = margin
+            cells.forEachIndexed { i, cell ->
+                val w = if (i == 0) langW else colW
+                canvas.drawRect(cx, top, cx + w, top + rowH, gridPaint)
+                val p = if (header) whiteBold else if (i == 0) boldPaint else bodyPaint
+                val tx = if (i == 0) cx + 8f else cx + (w - p.measureText(cell)) / 2
+                canvas.drawText(cell, tx, y, p)
+                cx += w
+            }
+            y = top + rowH + lineH * 0.85f
+        }
+        gridRow(listOf("Language") + CEFR_SKILLS, header = true)
+        rows.forEach { l ->
+            gridRow(listOf(l.language, normalizeCefr(l.listening).ifBlank { "-" },
+                normalizeCefr(l.reading).ifBlank { "-" },
+                normalizeCefr(l.spoken).ifBlank { "-" },
+                normalizeCefr(l.writing).ifBlank { "-" }), header = false)
+        }
+        drawLines("Levels: A1/A2 basic · B1/B2 independent · C1/C2 proficient (CEFR).",
+            smallPaint, margin, totalW)
+    }
+
+    startPage()
+    val name = cv.fullName.ifBlank { "Your Name" }
+    val personal = listOf(
+        "Address" to listOf(cv.address, cv.location).filter { it.isNotBlank() }
+            .joinToString(", "),
+        "Phone" to cv.phone, "Email" to cv.email, "Links" to cv.links,
+        "Date of birth" to cv.dateOfBirth, "Nationality" to cv.nationality)
+    if (t.sidebar) {
+        // Europass Modern: blue header band, white personal details.
+        val bandH = margin + 118f
+        canvas.drawRect(0f, 0f, pageW.toFloat(), bandH, Paint().apply { color = blue })
+        if (cv.showPhoto) drawPhotoRect(pageW - margin - 74f, margin - 6f, 74f, 92f)
+        y = margin + 14f
+        canvas.drawText("CURRICULUM VITAE", margin, y,
+            paint(bodySize - 1f, 0xFFCFE0F2.toInt(), bold = true))
+        y += lineH * 1.7f
+        drawLines(name, whiteName, margin, pageW - margin * 2 - 90f)
+        if (cv.jobTitle.isNotBlank())
+            drawLines(cv.jobTitle, paint(bodySize + 2f, 0xFFCFE0F2.toInt()),
+                margin, pageW - margin * 2 - 90f)
+        y = bandH + lineH * 0.6f
+        heading(EUROPASS_SECTIONS[0])
+        personalRows(personal, margin, pageW - margin * 2, labelPaint, bodyPaint)
+    } else {
+        y += lineH * 0.4f
+        canvas.drawText("C U R R I C U L U M   V I T A E", margin, y,
+            paint(bodySize - 1f, blue, bold = true))
+        y += lineH * 1.9f
+        val textW = if (cv.showPhoto) pageW - margin * 2 - 96f else pageW - margin * 2
+        if (cv.showPhoto) drawPhotoRect(pageW - margin - 80f, y - 24f, 80f, 100f)
+        drawLines(name, namePaint, margin, textW)
+        if (cv.jobTitle.isNotBlank()) drawLines(cv.jobTitle, titlePaint, margin, textW)
+        y += lineH * 0.4f
+        heading(EUROPASS_SECTIONS[0])
+        personalRows(personal, margin, textW, labelPaint, bodyPaint)
+        if (cv.showPhoto) y = maxOf(y, margin + 150f)
+    }
+    if (cv.summary.isNotBlank()) {
+        y += lineH * 0.3f
+        drawLines(cv.summary, bodyPaint, margin, pageW - margin * 2)
+    }
+    if (cv.experience.any { it.heading.isNotBlank() || it.bullets.isNotBlank() }) {
+        heading(EUROPASS_SECTIONS[1]); entryRows(cv.experience)
+    }
+    if (cv.education.any { it.heading.isNotBlank() || it.organization.isNotBlank() }) {
+        heading(EUROPASS_SECTIONS[2]); entryRows(cv.education)
+    }
+    heading(EUROPASS_SECTIONS[3]); cefrGrid()
+    val digital = cv.digitalSkills.ifBlank { cvSkillsText(cv) }
+    if (digital.isNotBlank()) {
+        heading(EUROPASS_SECTIONS[4])
+        drawLines(digital, bodyPaint, margin, pageW - margin * 2)
+    }
+    val additional = listOf(cv.additionalInfo, cv.certifications)
+        .filter { it.isNotBlank() }.joinToString("\n")
+    if (additional.isNotBlank()) {
+        heading(EUROPASS_SECTIONS[5])
+        drawLines(additional, bodyPaint, margin, pageW - margin * 2)
+    }
+    endPage()
+    file.outputStream().use { doc.writeTo(it) }
+    doc.close()
+    return file
+}
+
 fun writeCvPdf(context: Context, cv: CvDocument): File {
+    if (isEuropass(cv)) return writeEuropassPdf(context, cv)
     val t = cvTemplate(cv.templateId)
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
     val file = File(dir, cvFileName(cv))
@@ -581,7 +1039,12 @@ fun writeCvPdf(context: Context, cv: CvDocument): File {
     }
     fun entryBlock(e: CvEntry, x: Float, maxWidth: Float) {
         val head = listOf(e.heading, e.organization).filter { it.isNotBlank() }.joinToString(" — ")
-        if (head.isNotBlank()) { ensure(lineH * 2f); drawLines(head, boldPaint, x, maxWidth) }
+        if (head.isNotBlank()) {
+            ensure(lineH * 2f)
+            if (t.timeline) canvas.drawCircle(x + 4f, y - 4f, 3.5f,
+                Paint().apply { color = accent; isAntiAlias = true })
+            drawLines(head, boldPaint, x, maxWidth, if (t.timeline) 14f else 0f)
+        }
         val meta = listOf(e.period, e.location).filter { it.isNotBlank() }.joinToString(" · ")
         if (meta.isNotBlank()) drawLines(meta, smallPaint, x, maxWidth)
         e.bullets.lines().map { it.trim().removePrefix("-").removePrefix("•").trim() }
@@ -611,7 +1074,7 @@ fun writeCvPdf(context: Context, cv: CvDocument): File {
     fun drawSection(key: String, x: Float, maxWidth: Float) {
         when (key) {
             "summary" -> sectionText("Professional Summary", cv.summary, x, maxWidth)
-            "skills" -> sectionText("Skills", cvSkillsText(cv), x, maxWidth)
+            "skills" -> sectionText("Skills", if (t.skillChips) cvSkillList(cv.skills).joinToString("  \u2022  ") else cvSkillsText(cv), x, maxWidth)
             "experience" -> sectionEntries("Work Experience", cv.experience, x, maxWidth)
             "projects" -> sectionEntries("Projects", cv.projects, x, maxWidth)
             "education" -> sectionEntries("Education", cv.education, x, maxWidth)
@@ -782,6 +1245,48 @@ fun JobAiButton(label: String, busy: Boolean, d: AppData, onClick: () -> Unit) {
     }
 }
 
+/**
+ * "Fix with AI" for any description/summary/text field: grammar, spelling
+ * and professional polish via the default provider, facts kept. The
+ * pre-fix text is remembered so Undo restores the user's original.
+ * Honest without a key: tapping explains AI must be connected first.
+ */
+@Composable
+fun FixWithAiButton(label: String, value: String, d: AppData,
+                    toast: (String) -> Unit, contextTitle: String = "",
+                    key: String = label, onChange: (String) -> Unit) {
+    val run = rememberJobAiRunner(d, toast)
+    var busy by remember(key) { mutableStateOf(false) }
+    var original by remember(key) { mutableStateOf<String?>(null) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Chip(if (busy) "Fixing…" else "✦ Fix with AI", false) {
+            when {
+                busy -> Unit
+                value.isBlank() ->
+                    toast("Write something first — AI will fix grammar and polish it")
+                !aiReady(d) ->
+                    toast("Connect AI in Workspace to use Fix with AI")
+                else -> {
+                    busy = true
+                    val before = value
+                    run(fixWithAiPrompt(label, value, contextTitle), { text ->
+                        original = before
+                        onChange(text.trim())
+                        toast("Fixed with AI — Undo restores your original")
+                    }) { busy = false }
+                }
+            }
+        }
+        val orig = original
+        if (orig != null && orig != value) {
+            Chip("Undo AI fix", false) {
+                onChange(orig); original = null; toast("Original restored")
+            }
+        }
+    }
+}
+
 /** Sample content so template previews show a real mini page, not grey bars. */
 fun cvPreviewSample(templateId: String): CvDocument = CvDocument(
     id = "sample", templateId = templateId, fullName = "Aisha Khan",
@@ -797,7 +1302,20 @@ fun cvPreviewSample(templateId: String): CvDocument = CvDocument(
         "- Reached 250k people, 3.2x ROAS")),
     education = listOf(CvEntry("s3", "BBA Marketing", "City University", "2018 - 2022")),
     certifications = "Meta Certified Digital Marketing Associate",
-    languages = "English (Fluent), Urdu (Native)")
+    languages = "English (Fluent), Urdu (Native)",
+    showPhoto = cvTemplate(templateId).photo,
+    accent = cvTemplate(templateId).accentName.ifBlank { "Black" },
+    fontFamily = cvTemplate(templateId).fontName.ifBlank { "Sans" },
+    cvMode = if (cvTemplate(templateId).europass) "europass" else "standard",
+    dateOfBirth = "12 March 1998", nationality = "Pakistani",
+    address = "Al Barsha, Dubai, UAE", motherTongue = "Urdu",
+    languageSkills = listOf(
+        EuropassLanguage("l1", "English", "B2", "C1", "B2", "B1"),
+        EuropassLanguage("l2", "Arabic", "A2", "A1", "A2", "A1")),
+    digitalSkills = "Meta Ads Manager, Google Analytics, Canva, WordPress, " +
+        "Microsoft Office, CRM tools",
+    additionalInfo = "Driving licence: UAE Category 3 (light vehicle). " +
+        "Volunteer social media lead for a community sports club.")
 
 @Composable
 fun CvPhotoCircle(cv: CvDocument, size: androidx.compose.ui.unit.Dp) {
@@ -846,7 +1364,19 @@ fun CvLivePreview(cv: CvDocument, modifier: Modifier = Modifier, mini: Boolean =
             it.heading.isNotBlank() || it.organization.isNotBlank() }
             .ifEmpty { sample.education },
         certifications = cv.certifications.ifBlank { sample.certifications },
-        languages = cv.languages.ifBlank { sample.languages })
+        languages = cv.languages.ifBlank { sample.languages },
+        dateOfBirth = cv.dateOfBirth.ifBlank { sample.dateOfBirth },
+        nationality = cv.nationality.ifBlank { sample.nationality },
+        address = cv.address.ifBlank { sample.address },
+        motherTongue = cv.motherTongue.ifBlank { sample.motherTongue },
+        languageSkills = cv.languageSkills.filter { it.language.isNotBlank() }
+            .ifEmpty { sample.languageSkills },
+        digitalSkills = cv.digitalSkills.ifBlank { sample.digitalSkills },
+        additionalInfo = cv.additionalInfo.ifBlank { sample.additionalInfo })
+    if (t.europass) {
+        EuropassLivePreview(shown, t, modifier, mini)
+        return
+    }
     val accent = cvAccentColor(cv.accent)
     val family = cvFontFamily(cv.fontFamily)
     val scale = cv.fontScale.coerceIn(0.9f, 1.1f)
@@ -871,7 +1401,21 @@ fun CvLivePreview(cv: CvDocument, modifier: Modifier = Modifier, mini: Boolean =
                 "summary" -> Text(shown.summary, fontSize = body, color = Ink,
                     fontFamily = family, lineHeight = body * 1.35f,
                     maxLines = if (mini) 3 else 5, overflow = TextOverflow.Ellipsis)
-                "skills" -> Text(cvSkillsText(shown), fontSize = body, color = Ink,
+                "skills" -> if (t.skillChips) {
+                    cvSkillList(shown.skills).take(9).chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(bottom = 3.dp)) {
+                            row.forEach { skill ->
+                                Box(Modifier.clip(RoundedCornerShape(50))
+                                    .background(accent.copy(alpha = 0.12f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                    Text(skill, fontSize = body * 0.92f, color = Ink,
+                                        fontFamily = family, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                } else Text(cvSkillsText(shown), fontSize = body, color = Ink,
                     fontFamily = family, lineHeight = body * 1.35f,
                     maxLines = if (mini) 3 else 5, overflow = TextOverflow.Ellipsis)
                 "certifications" -> Text(shown.certifications, fontSize = body,
@@ -888,10 +1432,18 @@ fun CvLivePreview(cv: CvDocument, modifier: Modifier = Modifier, mini: Boolean =
                     list.take(if (mini) 1 else 3).forEach { e ->
                         val headLine = listOf(e.heading, e.organization)
                             .filter { it.isNotBlank() }.joinToString(" — ")
-                        if (headLine.isNotBlank()) Text(headLine, fontSize = body,
-                            fontWeight = FontWeight.SemiBold, color = Ink,
-                            fontFamily = family, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+                        if (headLine.isNotBlank()) Row(
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (t.timeline) {
+                                Box(Modifier.size(5.dp).clip(CircleShape)
+                                    .background(accent))
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(headLine, fontSize = body,
+                                fontWeight = FontWeight.SemiBold, color = Ink,
+                                fontFamily = family, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
                         val meta = listOf(e.period, e.location)
                             .filter { it.isNotBlank() }.joinToString(" · ")
                         if (meta.isNotBlank()) Text(meta, fontSize = body * 0.92f,
@@ -1016,6 +1568,180 @@ fun CvLivePreview(cv: CvDocument, modifier: Modifier = Modifier, mini: Boolean =
     }
 }
 
+/** Europass live preview: blue headings, personal rows, CEFR grid. */
+@Composable
+fun EuropassLivePreview(cv: CvDocument, t: CvTemplate,
+                        modifier: Modifier = Modifier, mini: Boolean = false) {
+    val blue = Color(EUROPASS_BLUE_ARGB)
+    val family = cvFontFamily(cv.fontFamily)
+    val base = if (mini) 6.2f else 8.6f
+    val body = base.sp
+    val head = (base * 1.15f).sp
+    val nameSize = (if (mini) 11f else 16f).sp
+    val pad = if (mini) 9.dp else 14.dp
+
+    @Composable
+    fun EuSection(title: String, content: @Composable () -> Unit) {
+        Column(Modifier.padding(top = if (mini) 6.dp else 9.dp)) {
+            Text(title.uppercase(), fontSize = head, fontWeight = FontWeight.Bold,
+                color = blue, fontFamily = family, maxLines = 1)
+            Box(Modifier.fillMaxWidth().height(1.2.dp).background(blue))
+            Spacer(Modifier.height(3.dp))
+            content()
+        }
+    }
+    @Composable
+    fun EuEntries(list: List<CvEntry>) {
+        list.filter { it.heading.isNotBlank() || it.organization.isNotBlank() }
+            .take(if (mini) 1 else 3).forEach { e ->
+                Row {
+                    Text(listOf(e.period, e.location).filter { it.isNotBlank() }
+                        .joinToString("\n"), fontSize = body * 0.92f, color = blue,
+                        fontWeight = FontWeight.SemiBold, fontFamily = family,
+                        modifier = Modifier.width(if (mini) 52.dp else 76.dp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        Text(listOf(e.heading, e.organization)
+                            .filter { it.isNotBlank() }.joinToString(" — "),
+                            fontSize = body, fontWeight = FontWeight.SemiBold,
+                            color = Ink, fontFamily = family, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        e.bullets.lines().map {
+                            it.trim().removePrefix("-").removePrefix("•").trim() }
+                            .filter { it.isNotBlank() }
+                            .take(if (mini) 1 else 3).forEach { b ->
+                                Text("•  $b", fontSize = body, color = Ink,
+                                    fontFamily = family, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+            }
+    }
+
+    Column(modifier.clip(RoundedCornerShape(if (mini) 8.dp else 14.dp))
+        .background(Color.White)
+        .border(1.dp, Hairline, RoundedCornerShape(if (mini) 8.dp else 14.dp))) {
+        if (t.sidebar) {
+            Row(Modifier.fillMaxWidth().background(blue).padding(pad),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("CURRICULUM VITAE", fontSize = body * 0.9f,
+                        fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.8f),
+                        fontFamily = family)
+                    Text(cv.fullName.ifBlank { "Your Name" }, fontSize = nameSize,
+                        fontWeight = FontWeight.Bold, color = Color.White,
+                        fontFamily = family, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    if (cv.jobTitle.isNotBlank()) Text(cv.jobTitle,
+                        fontSize = body * 1.1f, color = Color.White.copy(alpha = 0.85f),
+                        fontFamily = family, maxLines = 1)
+                }
+                if (cv.showPhoto) CvPhotoCircle(cv, if (mini) 30.dp else 44.dp)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(pad),
+                verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text("CURRICULUM VITAE", fontSize = body * 0.9f,
+                        fontWeight = FontWeight.Bold, color = blue, fontFamily = family)
+                    Text(cv.fullName.ifBlank { "Your Name" }, fontSize = nameSize,
+                        fontWeight = FontWeight.Bold, color = blue,
+                        fontFamily = family, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                    if (cv.jobTitle.isNotBlank()) Text(cv.jobTitle,
+                        fontSize = body * 1.1f, color = Muted,
+                        fontFamily = family, maxLines = 1)
+                }
+                if (cv.showPhoto) CvPhotoCircle(cv, if (mini) 30.dp else 44.dp)
+            }
+        }
+        Column(Modifier.padding(horizontal = pad,
+            vertical = if (mini) 2.dp else 6.dp)) {
+            EuSection(EUROPASS_SECTIONS[0]) {
+                listOf("Address" to listOf(cv.address, cv.location)
+                        .filter { it.isNotBlank() }.joinToString(", "),
+                    "Phone" to cv.phone, "Email" to cv.email, "Links" to cv.links,
+                    "Date of birth" to cv.dateOfBirth,
+                    "Nationality" to cv.nationality)
+                    .filter { it.second.isNotBlank() }
+                    .take(if (mini) 3 else 6).forEach { (k, v) ->
+                        Row {
+                            Text(k, fontSize = body * 0.92f, color = blue,
+                                fontWeight = FontWeight.SemiBold, fontFamily = family,
+                                modifier = Modifier.width(if (mini) 52.dp else 76.dp),
+                                maxLines = 1)
+                            Text(v, fontSize = body, color = Ink, fontFamily = family,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                if (cv.summary.isNotBlank()) Text(cv.summary, fontSize = body,
+                    color = Ink, fontFamily = family, lineHeight = body * 1.35f,
+                    maxLines = if (mini) 2 else 4, overflow = TextOverflow.Ellipsis)
+            }
+            EuSection(EUROPASS_SECTIONS[1]) { EuEntries(cv.experience) }
+            EuSection(EUROPASS_SECTIONS[2]) { EuEntries(cv.education) }
+            EuSection(EUROPASS_SECTIONS[3]) {
+                if (cv.motherTongue.isNotBlank()) Text(
+                    "Mother tongue: ${cv.motherTongue}", fontSize = body,
+                    color = Ink, fontFamily = family, maxLines = 1)
+                val rows = cv.languageSkills.filter { it.language.isNotBlank() }
+                if (rows.isEmpty()) {
+                    if (cv.languages.isNotBlank()) Text(cv.languages,
+                        fontSize = body, color = Ink, fontFamily = family,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Row(Modifier.fillMaxWidth().background(blue)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)) {
+                        Text("Language", fontSize = body * 0.92f,
+                            fontWeight = FontWeight.Bold, color = Color.White,
+                            fontFamily = family, modifier = Modifier.weight(1.6f),
+                            maxLines = 1)
+                        CEFR_SKILLS.forEach { skill ->
+                            Text(skill, fontSize = body * 0.92f,
+                                fontWeight = FontWeight.Bold, color = Color.White,
+                                fontFamily = family, modifier = Modifier.weight(1f),
+                                maxLines = 1)
+                        }
+                    }
+                    rows.take(if (mini) 2 else 4).forEach { l ->
+                        Row(Modifier.fillMaxWidth()
+                            .border(0.5.dp, blue.copy(alpha = 0.35f))
+                            .padding(horizontal = 4.dp, vertical = 2.dp)) {
+                            Text(l.language, fontSize = body,
+                                fontWeight = FontWeight.SemiBold, color = Ink,
+                                fontFamily = family, modifier = Modifier.weight(1.6f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            listOf(l.listening, l.reading, l.spoken, l.writing)
+                                .forEach { level ->
+                                    Text(normalizeCefr(level).ifBlank { "-" },
+                                        fontSize = body, color = Ink,
+                                        fontFamily = family,
+                                        modifier = Modifier.weight(1f), maxLines = 1)
+                                }
+                        }
+                    }
+                }
+            }
+            EuSection(EUROPASS_SECTIONS[4]) {
+                Text(cv.digitalSkills.ifBlank { cvSkillsText(cv) },
+                    fontSize = body, color = Ink, fontFamily = family,
+                    lineHeight = body * 1.35f, maxLines = if (mini) 2 else 4,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            val additional = listOf(cv.additionalInfo, cv.certifications)
+                .filter { it.isNotBlank() }.joinToString("\n")
+            if (additional.isNotBlank()) EuSection(EUROPASS_SECTIONS[5]) {
+                Text(additional, fontSize = body, color = Ink, fontFamily = family,
+                    lineHeight = body * 1.35f, maxLines = if (mini) 2 else 4,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(if (mini) 6.dp else 10.dp))
+        }
+    }
+}
+
 @Composable
 fun CvTemplateCard(t: CvTemplate, selected: Boolean, cv: CvDocument,
                    modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -1025,7 +1751,11 @@ fun CvTemplateCard(t: CvTemplate, selected: Boolean, cv: CvDocument,
         .clickable { onClick() }.padding(10.dp)) {
         Box {
             // Real mini page: the user's own draft (sample text where blank).
-            CvLivePreview(cv.copy(templateId = t.id), Modifier.fillMaxWidth(), mini = true)
+            CvLivePreview(cv.copy(templateId = t.id,
+                showPhoto = t.photo || cv.showPhoto,
+                accent = t.accentName.ifBlank { cv.accent },
+                fontFamily = t.fontName.ifBlank { cv.fontFamily }),
+                Modifier.fillMaxWidth(), mini = true)
             if (selected) {
                 Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp)
                     .clip(CircleShape).background(Ink), Alignment.Center) {
@@ -1047,6 +1777,8 @@ fun CvTemplateCard(t: CvTemplate, selected: Boolean, cv: CvDocument,
         }
         Text(t.description, color = Muted, fontSize = 11.sp, lineHeight = 15.sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (t.photo) Text("Photo template", color = Ink, fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1163,6 +1895,13 @@ fun CvDesignControls(cv: CvDocument, toast: (String) -> Unit,
             }
         }
         Spacer(Modifier.height(12.dp))
+        if (isEuropass(cv)) {
+            Text("Europass section order", fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp, color = Ink)
+            Text("Fixed Europe-standard order: " + EUROPASS_SECTIONS.joinToString(" → ") + ".",
+                color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+            return@CardBox
+        }
         Text("Section order", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
         Text("Move sections up/down — preview and PDF follow this order.",
             color = Muted, fontSize = 11.sp)
@@ -1199,17 +1938,17 @@ fun CvEntryEditor(
     entries.forEachIndexed { idx, e ->
         CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${when (title) { "Experience" -> "Role"; "Projects" -> "Project"; else -> "Education" }} ${idx + 1}", fontWeight = FontWeight.SemiBold,
+                Text("${when (title) { "Experience", "Work experience" -> "Role"; "Projects" -> "Project"; else -> "Education" }} ${idx + 1}", fontWeight = FontWeight.SemiBold,
                     color = Ink, modifier = Modifier.weight(1f))
                 IconButton(onClick = { onChange(entries.filter { it.id != e.id }) }) {
                     Icon(Icons.Filled.Delete, "Remove", tint = Muted)
                 }
             }
             Field(e.heading, { v -> onChange(entries.map { if (it.id == e.id) it.copy(heading = v) else it }) },
-                if (title == "Education") "Degree / qualification" else "Role / project name")
+                if (title.startsWith("Education")) "Degree / qualification" else "Role / project name")
             Spacer(Modifier.height(8.dp))
             Field(e.organization, { v -> onChange(entries.map { if (it.id == e.id) it.copy(organization = v) else it }) },
-                if (title == "Education") "Institution" else "Company / organisation")
+                if (title.startsWith("Education")) "Institution" else "Company / organisation")
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
@@ -1225,13 +1964,9 @@ fun CvEntryEditor(
             Field(e.bullets, { v -> onChange(entries.map { if (it.id == e.id) it.copy(bullets = v) else it }) },
                 "Bullet points (one per line)", singleLine = false, minLines = 3)
             Spacer(Modifier.height(8.dp))
-            JobAiButton("✦ AI rewrite bullets", busyId == e.id, d) {
-                if (e.bullets.isBlank()) { toast("Write rough bullets first, AI will correct them"); return@JobAiButton }
-                busyId = e.id
-                run(cvRewritePrompt("bullet points", e.bullets, jobTitle), { text ->
-                    onChange(entries.map { if (it.id == e.id) it.copy(bullets = text.trim()) else it })
-                    toast("Bullets rewritten — review before saving")
-                }) { busyId = null }
+            FixWithAiButton("CV bullet points", e.bullets, d, toast,
+                contextTitle = jobTitle, key = "bullets-" + e.id) { fixed ->
+                onChange(entries.map { if (it.id == e.id) it.copy(bullets = fixed) else it })
             }
             Spacer(Modifier.height(8.dp))
             JobAiButton("✦ AI quantified bullets (add numbers)", busyId == e.id + "-q", d) {
@@ -1244,7 +1979,7 @@ fun CvEntryEditor(
             }
         }
     }
-    PillButton("+ Add ${when (title) { "Experience" -> "role"; "Projects" -> "project"; else -> "education" }}", Modifier.fillMaxWidth(), dark = false) {
+    PillButton("+ Add ${when (title) { "Experience", "Work experience" -> "role"; "Projects" -> "project"; else -> "education" }}", Modifier.fillMaxWidth(), dark = false) {
         onChange(entries + CvEntry(newId()))
     }
 }
@@ -1270,6 +2005,7 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var ats by remember { mutableStateOf<AtsResult?>(null) }
     var showPreview by remember { mutableStateOf(true) }
     var templateCategory by remember { mutableStateOf("All") }
+    var autofillDetails by remember { mutableStateOf("") }
     var previewTemplate by remember { mutableStateOf<CvTemplate?>(null) }
 
     fun saveDraft() {
@@ -1288,8 +2024,8 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         LazyColumn(state = rememberRestoredLazyListState("cv-maker")) {
             item {
                 ToolHeaderBand(ArtKind.Cv,
-                    "18 premium ATS-friendly templates with live preview, design controls, " +
-                    "AI generate + quantified bullets, ATS check, quality PDF export.")
+                    "35 templates — ATS-safe, premium/photo and Europass — with live " +
+                    "preview, AI autofill, Fix with AI, ATS check, quality PDF export.")
                 Spacer(Modifier.height(12.dp))
                 ChipRow(listOf("My CVs", "Templates", "Editor", "ATS Check"), tab) { tab = it }
                 Spacer(Modifier.height(8.dp))
@@ -1319,6 +2055,9 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             Field(aiEducation, { aiEducation = it }, "Education (optional)")
                             Spacer(Modifier.height(8.dp))
                             Field(aiExtra, { aiExtra = it }, "Extra details (optional)", singleLine = false, minLines = 2)
+                            Spacer(Modifier.height(8.dp))
+                            FixWithAiButton("CV details", aiExtra, d, toast,
+                                contextTitle = aiTitle, key = "ai-extra") { aiExtra = it }
                             Spacer(Modifier.height(10.dp))
                             JobAiButton("Generate my CV", busy == "gen", d) {
                                 if (aiName.isBlank() || aiTitle.isBlank()) {
@@ -1374,8 +2113,10 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 "Templates" -> {
                     item {
                         Text("Real mini-page previews of your CV. Tap a template for a " +
-                            "fullscreen preview (demo data on/off, AI fill) — " +
-                            "all keep selectable text and standard headings for ATS software.",
+                            "fullscreen preview (demo data on/off, AI fill). ATS templates " +
+                            "keep selectable text and standard headings; Photo templates " +
+                            "turn your photo on; Europass templates use the Europe-standard " +
+                            "sections with a CEFR language grid.",
                             color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                         Spacer(Modifier.height(12.dp))
                         ChipRow(listOf("All") + CV_TEMPLATES.map { it.category }.distinct(),
@@ -1422,6 +2163,72 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             Text("Preview updates as you type. Blank fields show sample text.",
                                 color = Muted, fontSize = 11.sp)
                         }
+                        SectionLabel("CV format")
+                        ChipRow(listOf("Standard", "Europass"),
+                            if (isEuropass(draft)) "Europass" else "Standard") { sel ->
+                            draft = when {
+                                sel == "Europass" && !isEuropass(draft) ->
+                                    applyCvTemplate(draft, cvTemplate("europass-classic"))
+                                sel == "Standard" && isEuropass(draft) ->
+                                    applyCvTemplate(draft, cvTemplate("classic-ats"))
+                                else -> draft
+                            }
+                            toast(if (sel == "Europass")
+                                "Europass mode — Europe-standard sections + CEFR grid"
+                            else "Standard CV mode")
+                        }
+                        if (isEuropass(draft)) Text(
+                            "Europass: personal information, work experience, education " +
+                                "and training, language skills (CEFR A1-C2), digital skills " +
+                                "and additional information — exported as a blue Europass-style PDF.",
+                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                        Spacer(Modifier.height(12.dp))
+                        CardBox(Modifier.fillMaxWidth()) {
+                            Text("✦ Autofill with AI", fontWeight = FontWeight.SemiBold,
+                                color = Ink, fontSize = 15.sp)
+                            Text("Describe yourself — AI fills the empty fields below " +
+                                "from your details using your default provider. Text you " +
+                                "already typed is kept; placeholders mark missing facts." +
+                                if (!aiReady(d)) " Connect AI in Workspace first — " +
+                                    "demo autofill works offline." else "",
+                                color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                            Spacer(Modifier.height(10.dp))
+                            Field(autofillDetails, { autofillDetails = it },
+                                "Your details / prompt (role, years, skills, education, languages…)",
+                                singleLine = false, minLines = 3)
+                            Spacer(Modifier.height(10.dp))
+                            PillButton(if (busy == "autofill") "Autofilling…"
+                                else "✦ Autofill with AI", Modifier.fillMaxWidth()) {
+                                if (busy == "autofill") return@PillButton
+                                if (!aiReady(d)) {
+                                    toast("Connect AI in Workspace to use Autofill with AI — or use demo autofill")
+                                    return@PillButton
+                                }
+                                if (autofillDetails.isBlank() && draft.fullName.isBlank() &&
+                                    draft.jobTitle.isBlank()) {
+                                    toast("Add your details, or at least name + job title, first")
+                                    return@PillButton
+                                }
+                                busy = "autofill"
+                                run(cvAutofillPrompt(draft, autofillDetails), { text ->
+                                    draft = mergeAutofill(draft, parseAiCv(text, draft))
+                                    toast("Autofilled — review every field before saving")
+                                }) { busy = null }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            PillButton("Demo autofill (offline sample)",
+                                Modifier.fillMaxWidth(), dark = false) {
+                                val demo = cvPreviewSample(draft.templateId)
+                                draft = mergeAutofill(draft.copy(
+                                    fullName = draft.fullName.ifBlank { demo.fullName },
+                                    jobTitle = draft.jobTitle.ifBlank { demo.jobTitle },
+                                    email = draft.email.ifBlank { demo.email },
+                                    phone = draft.phone.ifBlank { demo.phone },
+                                    location = draft.location.ifBlank { demo.location },
+                                    links = draft.links.ifBlank { demo.links }), demo)
+                                toast("Demo details filled — replace every detail with your own")
+                            }
+                        }
                         Spacer(Modifier.height(12.dp))
                         CvDesignControls(draft, toast) { draft = it }
                         Spacer(Modifier.height(8.dp))
@@ -1444,7 +2251,26 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         Spacer(Modifier.height(8.dp))
                         Field(draft.links, { draft = draft.copy(links = it) },
                             "Links (LinkedIn, portfolio, GitHub)")
-                        SectionLabel("Professional summary")
+                        if (isEuropass(draft)) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(1f)) {
+                                    Field(draft.dateOfBirth,
+                                        { draft = draft.copy(dateOfBirth = it) },
+                                        "Date of birth")
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    Field(draft.nationality,
+                                        { draft = draft.copy(nationality = it) },
+                                        "Nationality")
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Field(draft.address, { draft = draft.copy(address = it) },
+                                "Address (street, postcode, city, country)")
+                        }
+                        SectionLabel(if (isEuropass(draft)) "About me"
+                            else "Professional summary")
                         Field(draft.summary, { draft = draft.copy(summary = it) },
                             "Summary", singleLine = false, minLines = 3)
                         Spacer(Modifier.height(8.dp))
@@ -1457,11 +2283,10 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                 }
                             }
                             Box(Modifier.weight(1f)) {
-                                JobAiButton("✦ AI rewrite", busy == "summary-rw", d) {
-                                    if (draft.summary.isBlank()) { toast("Write a rough summary first"); return@JobAiButton }
-                                    busy = "summary-rw"
-                                    run(cvRewritePrompt("professional summary", draft.summary, draft.jobTitle),
-                                        { draft = draft.copy(summary = it.trim()) }) { busy = null }
+                                FixWithAiButton("professional summary", draft.summary,
+                                    d, toast, contextTitle = draft.jobTitle,
+                                    key = "summary") { fixed ->
+                                    draft = draft.copy(summary = fixed)
                                 }
                             }
                         }
@@ -1475,28 +2300,126 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             run(cvFillPrompt("skills list (comma separated, 10-14 skills)", draft),
                                 { draft = draft.copy(skills = it.trim()) }) { busy = null }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        FixWithAiButton("skills list", draft.skills, d, toast,
+                            contextTitle = draft.jobTitle, key = "skills") { fixed ->
+                            draft = draft.copy(skills = fixed)
+                        }
                     }
                     item {
-                        CvEntryEditor("Experience", draft.experience, draft.jobTitle, d, toast) {
+                        val europass = isEuropass(draft)
+                        CvEntryEditor(if (europass) "Work experience" else "Experience",
+                            draft.experience, draft.jobTitle, d, toast) {
                             draft = draft.copy(experience = it)
                         }
-                        CvEntryEditor("Projects", draft.projects, draft.jobTitle, d, toast) {
+                        if (!europass) CvEntryEditor("Projects", draft.projects,
+                            draft.jobTitle, d, toast) {
                             draft = draft.copy(projects = it)
                         }
-                        CvEntryEditor("Education", draft.education, draft.jobTitle, d, toast) {
+                        CvEntryEditor(if (europass) "Education and training" else "Education",
+                            draft.education, draft.jobTitle, d, toast) {
                             draft = draft.copy(education = it)
+                        }
+                        if (europass) {
+                            SectionLabel("Language skills (CEFR A1-C2)")
+                            Field(draft.motherTongue,
+                                { draft = draft.copy(motherTongue = it) }, "Mother tongue")
+                            Spacer(Modifier.height(10.dp))
+                            draft.languageSkills.forEach { lang ->
+                                CardBox(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.weight(1f)) {
+                                            Field(lang.language, { v ->
+                                                draft = draft.copy(languageSkills =
+                                                    draft.languageSkills.map {
+                                                        if (it.id == lang.id)
+                                                            it.copy(language = v) else it })
+                                            }, "Language (e.g. English)")
+                                        }
+                                        IconButton(onClick = {
+                                            draft = draft.copy(languageSkills =
+                                                draft.languageSkills.filter { it.id != lang.id })
+                                        }) {
+                                            Icon(Icons.Filled.Delete, "Remove language",
+                                                tint = Muted)
+                                        }
+                                    }
+                                    CEFR_SKILLS.forEachIndexed { idx, skill ->
+                                        val level = when (idx) {
+                                            0 -> lang.listening; 1 -> lang.reading
+                                            2 -> lang.spoken; else -> lang.writing
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(skill, fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp, color = Ink)
+                                        Spacer(Modifier.height(4.dp))
+                                        ChipRow(CEFR_LEVELS, level) { picked ->
+                                            draft = draft.copy(languageSkills =
+                                                draft.languageSkills.map {
+                                                    if (it.id != lang.id) it else when (idx) {
+                                                        0 -> it.copy(listening = picked)
+                                                        1 -> it.copy(reading = picked)
+                                                        2 -> it.copy(spoken = picked)
+                                                        else -> it.copy(writing = picked)
+                                                    }
+                                                })
+                                        }
+                                    }
+                                }
+                            }
+                            PillButton("+ Add language", Modifier.fillMaxWidth(),
+                                dark = false) {
+                                draft = draft.copy(languageSkills =
+                                    draft.languageSkills + EuropassLanguage(newId()))
+                            }
+                            SectionLabel("Digital skills")
+                            Field(draft.digitalSkills,
+                                { draft = draft.copy(digitalSkills = it) },
+                                "Digital skills (tools, software, platforms)",
+                                singleLine = false, minLines = 2)
+                            Spacer(Modifier.height(8.dp))
+                            FixWithAiButton("digital skills", draft.digitalSkills, d,
+                                toast, contextTitle = draft.jobTitle,
+                                key = "digital") { fixed ->
+                                draft = draft.copy(digitalSkills = fixed)
+                            }
+                            SectionLabel("Additional information")
+                            Field(draft.additionalInfo,
+                                { draft = draft.copy(additionalInfo = it) },
+                                "Driving licence, hobbies, volunteering, publications…",
+                                singleLine = false, minLines = 2)
+                            Spacer(Modifier.height(8.dp))
+                            FixWithAiButton("additional information",
+                                draft.additionalInfo, d, toast,
+                                contextTitle = draft.jobTitle,
+                                key = "additional") { fixed ->
+                                draft = draft.copy(additionalInfo = fixed)
+                            }
                         }
                         SectionLabel("More")
                         Field(draft.certifications, { draft = draft.copy(certifications = it) },
                             "Certifications (one per line)", singleLine = false, minLines = 2)
                         Spacer(Modifier.height(8.dp))
-                        Field(draft.languages, { draft = draft.copy(languages = it) },
-                            "Languages (e.g. Nepali (Native), English (Fluent))")
+                        FixWithAiButton("certifications", draft.certifications, d, toast,
+                            contextTitle = draft.jobTitle, key = "certifications") { fixed ->
+                            draft = draft.copy(certifications = fixed)
+                        }
+                        if (!europass) {
+                            Spacer(Modifier.height(8.dp))
+                            Field(draft.languages, { draft = draft.copy(languages = it) },
+                                "Languages (e.g. Nepali (Native), English (Fluent))")
+                            Spacer(Modifier.height(8.dp))
+                            FixWithAiButton("languages", draft.languages, d, toast,
+                                contextTitle = draft.jobTitle, key = "languages") { fixed ->
+                                draft = draft.copy(languages = fixed)
+                            }
+                        }
                         Spacer(Modifier.height(16.dp))
                         PillButton("Save CV", Modifier.fillMaxWidth()) { saveDraft() }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillButton("Export PDF", Modifier.weight(1f)) {
+                            PillButton(if (isEuropass(draft)) "Export Europass PDF"
+                                else "Export PDF", Modifier.weight(1f)) {
                                 try {
                                     shareFile(context, writeCvPdf(context, draft),
                                         "application/pdf", "Share CV PDF")
@@ -1520,6 +2443,10 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         Text("Paste the job description. This is an honest keyword heuristic on your " +
                             "device — not a real ATS — but it shows which job keywords your CV is missing.",
                             color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                        if (isEuropass(draft)) Text(
+                            "Europass CVs are for European employers/institutions — for ATS " +
+                                "portals, switch to a Standard ATS template in the Editor.",
+                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                         Spacer(Modifier.height(12.dp))
                         Text("Checking: ${draft.title} (${draft.fullName.ifBlank { "no name" }})",
                             fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 13.sp)
@@ -1618,14 +2545,14 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
 
     // Fullscreen CV template preview (demo toggle + AI fill whole CV).
     previewTemplate?.let { t ->
-        val design = draft.copy(templateId = t.id)
+        val design = applyCvTemplate(draft, t)
         TemplatePreviewDialog(
             title = t.name,
             subtitle = "${t.category} · ${t.description}",
             d = d, toast = toast,
             onClose = { previewTemplate = null },
             onUse = {
-                draft = draft.copy(templateId = t.id); tab = "Editor"
+                draft = applyCvTemplate(draft, t); tab = "Editor"
                 toast("${t.name} selected")
             },
             onUseDemo = {
@@ -1633,9 +2560,8 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     id = newId(), title = "Demo CV — ${t.name}",
                     createdAt = System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis(),
-                    sectionOrder = draft.sectionOrder, fontFamily = draft.fontFamily,
-                    fontScale = draft.fontScale, spacing = draft.spacing,
-                    accent = draft.accent)
+                    sectionOrder = draft.sectionOrder,
+                    fontScale = draft.fontScale, spacing = draft.spacing)
                 tab = "Editor"
                 toast("Demo CV loaded — replace every detail with your own")
             },
@@ -1659,16 +2585,18 @@ fun CvMakerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         ) { demo ->
             if (demo) CvLivePreview(
                 cvPreviewSample(t.id).copy(
-                    sectionOrder = draft.sectionOrder, fontFamily = draft.fontFamily,
-                    fontScale = draft.fontScale, spacing = draft.spacing,
-                    accent = draft.accent),
+                    sectionOrder = draft.sectionOrder,
+                    fontScale = draft.fontScale, spacing = draft.spacing),
                 Modifier.fillMaxWidth())
             else CvLivePreview(
                 design.copy(fullName = "", jobTitle = "", email = "", phone = "",
                     location = "", links = "", summary = "", skills = "",
                     experience = emptyList(), education = emptyList(),
                     projects = emptyList(), certifications = "", languages = "",
-                    showPhoto = false),
+                    dateOfBirth = "", nationality = "", address = "",
+                    motherTongue = "", languageSkills = emptyList(),
+                    digitalSkills = "", additionalInfo = "",
+                    showPhoto = t.photo),
                 Modifier.fillMaxWidth(), fillSample = false)
             Spacer(Modifier.height(10.dp))
             Text(if (demo) "Demo person (Aisha Khan) — your CV keeps your own " +
@@ -1736,6 +2664,9 @@ fun CoverLetterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 Spacer(Modifier.height(8.dp))
                 Field(jd, { jd = it }, "Job description (paste, optional)",
                     singleLine = false, minLines = 4)
+                Spacer(Modifier.height(8.dp))
+                FixWithAiButton("job description text", jd, d, toast,
+                    contextTitle = draft.jobTitle, key = "cover-jd") { jd = it }
                 SectionLabel("Use CV")
                 if (d.cvs.isEmpty()) {
                     Text("No saved CV yet — letter will use placeholders. Create one in CV Maker first for best results.",
@@ -1763,11 +2694,9 @@ fun CoverLetterScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 Field(draft.body, { draft = draft.copy(body = it) },
                     "Your cover letter", singleLine = false, minLines = 10)
                 Spacer(Modifier.height(10.dp))
-                JobAiButton("✦ AI rewrite letter", busy, d) {
-                    if (draft.body.isBlank()) { toast("Generate or write a letter first"); return@JobAiButton }
-                    busy = true
-                    run(cvRewritePrompt("cover letter", draft.body, draft.jobTitle),
-                        { draft = draft.copy(body = it.trim()) }) { busy = false }
+                FixWithAiButton("cover letter", draft.body, d, toast,
+                    contextTitle = draft.jobTitle, key = "cover-body") { fixed ->
+                    draft = draft.copy(body = fixed)
                 }
                 Spacer(Modifier.height(12.dp))
                 PillButton("Save letter", Modifier.fillMaxWidth()) { saveDraft() }

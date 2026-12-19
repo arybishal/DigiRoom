@@ -344,7 +344,7 @@ fun SocialAccountsSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var deleteAcc by remember { mutableStateOf<SocialAccount?>(null) }
     var showGuides by remember { mutableStateOf(false) }
 
-    SectionLabel("Social accounts")
+    SectionLabel(tr("social_accounts"))
     Text("Connect accounts here with their real API credentials. The Social Composer " +
         "only posts/schedules to accounts connected in this section.",
         color = Muted, fontSize = 13.sp, lineHeight = 18.sp)

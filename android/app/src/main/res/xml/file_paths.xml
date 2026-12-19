@@ -8,4 +8,10 @@
     <files-path name="bg_remover" path="bg-remover/" />
     <files-path name="pdf_tools" path="pdf-tools/" />
     <files-path name="generated" path="generated/" />
+    <!-- Assets Library + producers whose files are shared from detail/
+         export. bg-bulk/ and design/ were missing, so FileProvider
+         threw on bulk Save-to-Assets/share and design shares. -->
+    <files-path name="assets" path="assets/" />
+    <files-path name="design" path="design/" />
+    <files-path name="bg_bulk" path="bg-bulk/" />
 </paths>

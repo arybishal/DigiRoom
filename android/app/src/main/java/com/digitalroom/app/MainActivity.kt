@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -197,6 +199,12 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Workspace("Workspace", Icons.Filled.Person)
 }
 
+/** Bottom-nav string-table key per tab (Tab.label stays the English key). */
+fun tabStrKey(tab: Tab): String = when (tab) {
+    Tab.Home -> "home"; Tab.Create -> "create"; Tab.Calendar -> "calendar"
+    Tab.Assets -> "assets"; Tab.Workspace -> "workspace"
+}
+
 sealed interface Sub {
     data class Editor(val draftId: String?) : Sub
     data object BlogNew : Sub
@@ -209,7 +217,8 @@ sealed interface Sub {
     data class ImageStudio(val mode: String = "Generate") : Sub
     data object Campaign : Sub
     data class Composer(val postId: String?, val prefillCaption: String = "",
-                        val prefillMediaUri: String = "") : Sub
+                        val prefillMediaUri: String = "",
+                        val prefillMediaUris: List<String> = emptyList()) : Sub
     data object Approvals : Sub
     data object Seo : Sub
     data object Analytics : Sub
@@ -335,7 +344,7 @@ fun favouriteToolIdFor(sub: Sub?, tab: Tab): String? = when (sub) {
 
 /** Toggle one favourite + honest toast (shared by heart and Create long-press). */
 fun toggleFavourite(tool: ToolDef, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit) {
-    var result = FavouriteToggle.Full
+    var result = FavouriteToggle.Added
     update { data ->
         val (next, r) = toggleFavouriteTool(data.pinnedTools, tool.id)
         result = r
@@ -344,8 +353,6 @@ fun toggleFavourite(tool: ToolDef, update: ((AppData) -> AppData) -> Unit, toast
     toast(when (result) {
         FavouriteToggle.Added -> "${tool.title} added to Home favourites"
         FavouriteToggle.Removed -> "${tool.title} removed from Home favourites"
-        FavouriteToggle.Full ->
-            "Favourites full (max $MAX_FAVOURITE_TOOLS) — remove one first"
     })
 }
 
@@ -438,6 +445,7 @@ fun DigitalRoomApp() {
     val view = androidx.compose.ui.platform.LocalView.current
     SideEffect {
         AppDarkState.value = darkTheme
+        AppLanguageState.value = normalizeLanguageCode(d.languageCode)
         val window = (view.context as? android.app.Activity)?.window
         if (window != null) {
             val controller = androidx.core.view.WindowCompat
@@ -467,19 +475,24 @@ fun DigitalRoomApp() {
     }
     LaunchedEffect(Unit) { if (d.autoUpdateCheck) checkUpdates(manual = false) }
 
+    val layoutDirection = if (isRtlLanguage(d.languageCode))
+        LayoutDirection.Rtl else LayoutDirection.Ltr
     if (!d.onboardingDone) {
         MaterialTheme(colorScheme = appColorScheme(darkTheme),
             typography = AppTypography, shapes = AppShapes) {
+          CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             OnboardingScreen {
                 AppLog.log("Onboarding completed")
                 update { it.copy(onboardingDone = true, themeMigrated = true) }
             }
+          }
         }
         return
     }
     MaterialTheme(colorScheme = appColorScheme(darkTheme),
         typography = AppTypography, shapes = AppShapes) {
     CompositionLocalProvider(
+        LocalLayoutDirection provides layoutDirection,
         LocalScrollStates provides scrollStates,
         // Heart in the current tool's header (null on Home/Create/Workspace).
         LocalFavouriteTool provides favouriteAction(
@@ -521,11 +534,12 @@ fun DigitalRoomApp() {
                         Tab.Home -> HomeScreen(d, update, navigate, goTab)
                         Tab.Create -> CreateScreen(d, update, navigate, goTab, toast)
                         Tab.Calendar -> CalendarProScreen(d, update, navigate, toast)
-                        Tab.Assets -> AssetsScreen(d, update, toast)
+                        Tab.Assets -> AssetsScreen(d, update, navigate, toast)
                         Tab.Workspace -> WorkspaceScreen(d, update, navigate, toast, updateStatus) { checkUpdates(manual = true) }
                     }
                 }
-                is Sub.Editor -> EditorScreen(d, s.draftId, update, navigate, back, toast)
+                is Sub.Editor -> EditorScreen(d, s.draftId, update, navigate, back, toast,
+                    goWorkspace)
                 Sub.BlogNew -> BlogNewScreen(d, update, navigate, toast)
                 Sub.Rules -> RulesScreen(d, update, navigate, back)
                 is Sub.TemplateEdit -> TemplateEditScreen(d, s.id, update, back, toast)
@@ -536,7 +550,7 @@ fun DigitalRoomApp() {
                 is Sub.ImageStudio -> ImageStudioProScreen(d, update, navigate, back, toast, s.mode)
                 Sub.Campaign -> CampaignScreen(d, update, back, toast)
                 is Sub.Composer -> ComposerScreen(d, s.postId, s.prefillCaption, s.prefillMediaUri, update, back,
-                    goWorkspace, toast)
+                    goWorkspace, toast, s.prefillMediaUris)
                 Sub.Approvals -> ApprovalsScreen(d, update, navigate, back, toast)
                 Sub.Seo -> SeoToolkitScreen(d, update, back,
                     goWorkspace, toast)
@@ -743,16 +757,18 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
         val slotPx = with(density) { slot.toPx() }
         val barPx = with(density) { maxWidth.toPx() }
         fun iconOnly(t: Tab) = t == Tab.Home || t == Tab.Workspace
-        // Pill width fits icon+label+padding — never clips "Create"/"Calendar".
-        fun pillWidthDp(t: Tab): Float = when (t) {
-            Tab.Home, Tab.Workspace -> 52f
-            Tab.Create -> 90f
-            Tab.Calendar -> 100f
-            Tab.Assets -> 86f
-        }
-        val maxPillPx = with(density) { 100.dp.toPx() }
+        val tabLabels = tabs.associateWith { tr(tabStrKey(it)) }
+        // Pill width fits icon+translated label+padding — never clips.
+        // (12sp SemiBold ~7dp/char; capped so long labels stay in the bar.)
+        fun pillWidthDp(t: Tab): Float = if (iconOnly(t)) 52f else
+            ((tabLabels[t]?.length ?: 0) * 7f + 46f).coerceIn(86f, 124f)
+        val maxPillPx = with(density) { 124.dp.toPx() }
         val targetWidthPx = with(density) { pillWidthDp(tab).dp.toPx() }
-        val targetCenterPx = ((activeIndex + 0.5f) * slotPx)
+        // RTL: the Row lays tabs out right-to-left, so mirror the bubble.
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        fun slotCenterPx(index: Int): Float =
+            ((if (rtl) tabs.size - 1 - index else index) + 0.5f) * slotPx
+        val targetCenterPx = slotCenterPx(activeIndex)
             .coerceIn(targetWidthPx / 2f, barPx - targetWidthPx / 2f)
         val centerState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = targetCenterPx, animationSpec = liquidSpring, label = "bubbleCenter")
@@ -763,7 +779,7 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
             targetValue = if (subActive) 0f else 1f,
             animationSpec = androidx.compose.animation.core.tween(160), label = "bubbleLabel")
         // Fixed-size bubble; stretch/squash/position applied in draw phase.
-        Box(Modifier.width(100.dp).height(52.dp)
+        Box(Modifier.width(124.dp).height(52.dp)
             .graphicsLayer {
                 val center = centerState.value
                 // Liquid stretch toward travel direction, capped so the
@@ -781,7 +797,7 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
             .clip(RoundedCornerShape(26.dp)).background(Accent))
         Row(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { index, t ->
-                val slotCenter = (index + 0.5f) * slotPx
+                val slotCenter = slotCenterPx(index)
                 Box(Modifier.width(slot).height(52.dp) // no clip: pill label may exceed slot
                     .clickable { onSelect(t) }, Alignment.Center) {
                     // Unselected grey-circle icon, fading/shrinking as the
@@ -796,7 +812,7 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
                             scaleX = sc; scaleY = sc
                         },
                         Alignment.Center) {
-                        Icon(t.icon, t.label, tint = Ink,
+                        Icon(t.icon, tr(tabStrKey(t)), tint = Ink,
                             modifier = Modifier.size(20.dp))
                     }
                     // Selected white icon+label, fading/growing in with the
@@ -817,7 +833,7 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
                             modifier = Modifier.size(20.dp))
                         if (!iconOnly(t)) {
                             Spacer(Modifier.width(5.dp))
-                            Text(t.label, color = OnAccent, fontSize = 12.sp,
+                            Text(tr(tabStrKey(t)), color = OnAccent, fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
@@ -981,10 +997,10 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
-                CircleButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+                CircleButton(Icons.AutoMirrored.Filled.ArrowBack, tr("back"), onClick = onBack)
                 Spacer(Modifier.width(12.dp))
             }
-            Text(title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+            Text(localizedScreenTitle(title), fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.6).sp, color = Ink, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
@@ -1037,7 +1053,7 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             contentColor = if (dark) OnAccent else Ink),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp)
-    ) { Text(text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
+    ) { Text(localizedCommon(text), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
 }
 
 @Composable fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
@@ -1095,8 +1111,9 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
             focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink))
 }
 
-fun fmtDateTime(ms: Long): String = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(ms))
-fun fmtDate(ms: Long): String = SimpleDateFormat("EEEE d MMMM yyyy", Locale.getDefault()).format(Date(ms))
+fun appLocale(): Locale = Locale.forLanguageTag(AppLanguageState.value)
+fun fmtDateTime(ms: Long): String = SimpleDateFormat("EEE d MMM, h:mm a", appLocale()).format(Date(ms))
+fun fmtDate(ms: Long): String = SimpleDateFormat("EEEE d MMMM yyyy", appLocale()).format(Date(ms))
 
 @Composable
 fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
@@ -1166,6 +1183,22 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
  * one giant item while scrolling. Rows keyed by tool ids let the lazy
  * list recycle and keep the scroll anchor stable across back navigation.
  */
+/** Home module tiles translate; real tool titles stay English (tool content). */
+@Composable fun moduleTileLabel(t: ToolDef): String = when (t.id) {
+    "module-calendar" -> tr("calendar")
+    "module-approvals" -> tr("approvals")
+    "module-assets" -> tr("assets")
+    "module-websites" -> tr("websites")
+    "module-brands" -> tr("brands")
+    "module-rules" -> tr("rules")
+    "module-templates" -> tr("templates")
+    "module-automation" -> tr("automation")
+    "module-analytics" -> tr("analytics")
+    "module-workspace" -> tr("workspace")
+    "module-create" -> tr("create")
+    else -> t.title // module-seo and every real tool
+}
+
 @Composable fun ToolTileRow(row: List<ToolDef>, pinned: Set<String> = emptySet(),
                           onLongClick: ((ToolDef) -> Unit)? = null,
                           onTool: (ToolDef) -> Unit) {
@@ -1173,13 +1206,13 @@ fun rememberImagePicker(onPicked: (Uri) -> Unit): () -> Unit {
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         row.forEach { t ->
             Box(Modifier.weight(1f)) {
-                HomeTile(Modifier.fillMaxWidth(), t.icon, t.title,
+                HomeTile(Modifier.fillMaxWidth(), t.icon, moduleTileLabel(t),
                     onLongClick = onLongClick?.let { cb -> { cb(t) } }) { onTool(t) }
                 if (t.id in pinned) Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp)
                         .size(20.dp).clip(CircleShape).background(Accent),
                     Alignment.Center) {
-                    Icon(Icons.Filled.Favorite, "Favourite",
+                    Icon(Icons.Filled.Favorite, tr("favourite"),
                         tint = OnAccent, modifier = Modifier.size(12.dp))
                 }
             }
@@ -1194,7 +1227,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
     val scheduled = d.posts.count { it.status == "Scheduled" }
     val next = d.posts.filter { it.status == "Scheduled" }.minByOrNull { it.epochMillis }
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val greeting = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
+    val greetingKey = when { hour < 12 -> "good_morning"; hour < 17 -> "good_afternoon"; else -> "good_evening" }
     // Real counts only — bars are drafts / approvals / scheduled / assets / brands.
     val bars = listOf(d.drafts.size, pending, scheduled, d.assets.size, d.brands.size)
     val barMax = (bars.maxOrNull() ?: 0).coerceAtLeast(1)
@@ -1242,7 +1275,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                     Text("B", color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
             }
             Spacer(Modifier.height(28.dp))
-            Text("$greeting,", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Muted)
+            Text(tr(greetingKey) + ",", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Muted)
             Text("Bishal", fontSize = 38.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.8).sp, color = Ink, maxLines = 1)
             Spacer(Modifier.height(20.dp))
@@ -1252,7 +1285,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                 Column {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
-                            Text("Scheduled posts", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            Text(tr("scheduled_posts"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                 color = OnAccent.copy(alpha = 0.85f))
                             Text("$scheduled", fontSize = 56.sp, fontWeight = FontWeight.SemiBold,
                                 letterSpacing = (-1.5).sp, lineHeight = 60.sp, color = OnAccent)
@@ -1287,13 +1320,13 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                 modifier = Modifier.padding(top = 12.dp))
             // Favourite tools near the top of Home: ONLY tools the user
             // favourited (heart inside a tool / long-press in Create).
-            SectionLabel("Favourite tools")
+            SectionLabel(tr("favourite_tools"))
         }
         if (favRows.isEmpty()) {
             item(key = "home-fav-empty", contentType = "empty") {
-                EmptyStateGraphic(ArtKind.Favourites, "No favourite tools yet",
+                EmptyStateGraphic(ArtKind.Favourites, tr("no_favourite_tools"),
                     "Open a tool and tap the heart at the top — it will live here for one-tap access.",
-                    actionLabel = "Browse tools") { goTab(Tab.Create) }
+                    actionLabel = tr("browse_tools")) { goTab(Tab.Create) }
                 Spacer(Modifier.height(10.dp))
             }
         } else {
@@ -1310,7 +1343,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Apps, null, tint = Accent, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("All tools — search & favourite", fontSize = 15.sp,
+                Text(tr("all_tools"), fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.weight(1f))
                 Icon(Icons.Filled.ChevronRight, null, tint = Muted)
             }
@@ -1319,19 +1352,19 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
         item(key = "home-stats", contentType = "stats") {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(Modifier.weight(1f), icon = Icons.Filled.Edit,
-                    value = "${d.drafts.size}", label = "Drafts",
+                    value = "${d.drafts.size}", label = tr("drafts"),
                     pill = "${d.rules.count { it.enabled }} rules on") { go(Sub.Editor(null)) }
                 StatCard(Modifier.weight(1f), icon = Icons.Filled.CheckCircle,
-                    value = "$pending", label = "Approvals waiting",
+                    value = "$pending", label = tr("approvals"),
                     pill = if (pending > 0) "needs you" else "all clear") { go(Sub.Approvals) }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(Modifier.weight(1f), icon = Icons.Filled.DateRange,
-                    value = "$scheduled", label = "Scheduled posts",
+                    value = "$scheduled", label = tr("scheduled_posts"),
                     pill = d.publishingMode) { goTab(Tab.Calendar) }
                 StatCard(Modifier.weight(1f), icon = Icons.Filled.PhotoLibrary,
-                    value = "${d.assets.size}", label = "Assets",
+                    value = "${d.assets.size}", label = tr("assets"),
                     pill = "${d.brands.size} brands") { goTab(Tab.Assets) }
             }
             if (pending > 0) {
@@ -1349,7 +1382,7 @@ fun HomeScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -> 
             }
         }
         item(key = "home-modules-label", contentType = "section") {
-            SectionLabel("Modules")
+            SectionLabel(tr("modules"))
         }
         items(moduleRows,
             key = { row -> row.joinToString("-") { it.id } },
@@ -1388,13 +1421,13 @@ fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -
             if (tools.isEmpty()) null else cat to tools.chunked(4)
         }
     }
-    Screen("Create") {
+    Screen(tr("create")) {
         LazyColumn(state = rememberRestoredLazyListState("tab-create")) {
             item(key = "create-header", contentType = "header") {
-                Text("What are we making today?", fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                Text(tr("what_making"), fontSize = 24.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp, color = Ink)
                 Spacer(Modifier.height(14.dp))
-                Field(query, { query = it }, "Search tools…")
+                Field(query, { query = it }, tr("search_tools") + "…")
                 Text("Long-press a tile to favourite it on Home — or tap the heart inside a tool.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
@@ -1402,7 +1435,7 @@ fun CreateScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) -
                 Spacer(Modifier.height(20.dp))
                 EmptyStateGraphic(ArtKind.Search, "No tool matches \"$query\"",
                     "Try a shorter word — like \"caption\", \"invoice\" or \"cv\" — or clear the search to see every tool.",
-                    actionLabel = "Clear search") { query = "" }
+                    actionLabel = tr("clear_search")) { query = "" }
             }
             // One lazy item per tile ROW (was: one item per whole category,
             // so ~150 tiles composed/measured as a few giant items and
@@ -1724,7 +1757,8 @@ fun BlogNewScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub) 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) -> Unit,
-                 go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit) {
+                 go: (Sub) -> Unit, back: () -> Unit, toast: (String) -> Unit,
+                 goWorkspace: (() -> Unit)? = null) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -1965,7 +1999,9 @@ fun EditorScreen(d: AppData, draftId: String?, update: ((AppData) -> AppData) ->
                 }
                 Field(title, { title = it }, "Headline")
                 Spacer(Modifier.height(10.dp))
-                Field(body, { body = it }, "Write here…", singleLine = false, minLines = 10)
+                FixWithAiField(body, { body = it }, "Write here…", d, toast,
+                    goWorkspace = goWorkspace, singleLine = false, minLines = 10,
+                    contextHint = "blog / article body")
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton("Save draft", Modifier.weight(1f)) {
@@ -2452,9 +2488,10 @@ fun FashionScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -
             Spacer(Modifier.height(10.dp))
             PillButton("Save picks to Assets", Modifier.fillMaxWidth(), dark = false) {
                 val add = listOfNotNull(
-                    modelUri?.let { AssetItem(newId(), it, "Model") },
-                    garmentUri?.let { AssetItem(newId(), it, "Garment") })
-                update { it.copy(assets = add + it.assets) }; toast("Saved to Assets")
+                    modelUri?.let { newAsset("Model", it, "Fashion Try-On", "photo") },
+                    garmentUri?.let { newAsset("Garment", it, "Fashion Try-On", "photo") })
+                update { it.copy(assets = upsertAssets(it.assets, add)) }
+                toast("Saved to Assets")
             }
         }
         Text("Identity and garment preservation are checked before any result is saved. Gemini/OpenAI are general editors, not dedicated try-on.",
@@ -2625,7 +2662,8 @@ fun HowToConnectSection() {
 fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
                    prefillMediaUri: String = "",
                    update: ((AppData) -> AppData) -> Unit, back: () -> Unit,
-                   goWorkspace: () -> Unit, toast: (String) -> Unit) {
+                   goWorkspace: () -> Unit, toast: (String) -> Unit,
+                   prefillMediaUris: List<String> = emptyList()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val existing = d.posts.firstOrNull { it.id == postId }
@@ -2633,9 +2671,11 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
         mutableStateOf(existing?.caption ?: prefillCaption) }
     var selectedAccounts by remember(postId) {
         mutableStateOf(existing?.accountIds?.toSet() ?: emptySet()) }
-    var mediaUris by remember(postId, prefillMediaUri) {
+    var mediaUris by remember(postId, prefillMediaUri, prefillMediaUris) {
         mutableStateOf(existing?.mediaUris
-            ?: if (prefillMediaUri.isNotBlank()) listOf(prefillMediaUri) else emptyList()) }
+            ?: prefillMediaUris.ifEmpty {
+                if (prefillMediaUri.isNotBlank()) listOf(prefillMediaUri)
+                else emptyList() }) }
     var whenMs by remember(postId) { mutableStateOf(existing?.epochMillis ?: (System.currentTimeMillis() + 3600_000)) }
     var mode by remember { mutableStateOf("now") } // now | schedule
     var showDate by remember { mutableStateOf(false) }
@@ -2664,8 +2704,13 @@ fun ComposerScreen(d: AppData, postId: String?, prefillCaption: String = "",
         val post = Post(id, caption.trim(), platforms, d.activeBrandId, whenMs, status,
             accountIds = selectedAccounts.toList(), mediaUris = mediaUris,
             platformFields = fields.filterValues { it.isNotBlank() })
-        update { it.copy(posts = (listOf(post) + it.posts.filter { x -> x.id != id })
-            .sortedBy { x -> x.epochMillis }) }
+        update { it.copy(
+            posts = (listOf(post) + it.posts.filter { x -> x.id != id })
+                .sortedBy { x -> x.epochMillis },
+            // Auto-save the post (media + caption) into Assets; re-saving
+            // the same post updates the same asset instead of duplicating.
+            assets = upsertAssets(it.assets,
+                listOf(postAsset(id, post.caption, post.mediaUris)))) }
         return post
     }
     fun shareNow() {
@@ -3318,42 +3363,6 @@ fun CampaignScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () 
     }
 }
 
-// ---------- Assets ----------
-@Composable
-fun AssetsScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, toast: (String) -> Unit) {
-    val pick = rememberImagePicker { uri ->
-        update { it.copy(assets = listOf(AssetItem(newId(), uri.toString(), "Image")) + it.assets) }
-        toast("Added to Assets")
-    }
-    Screen("Asset Library") {
-        PillButton("+ Add image", Modifier.fillMaxWidth()) { pick() }
-        Spacer(Modifier.height(12.dp))
-        if (d.assets.isEmpty()) {
-            EmptyStateGraphic(ArtKind.Assets, "No assets yet",
-                "Model photos, garments, product shots and generated images live here per brand. Add your first image to reuse it across tools.",
-                actionLabel = "Add image") { pick() }
-        } else {
-            LazyVerticalGrid(GridCells.Fixed(3), state = rememberRestoredGridState("tab-assets"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(d.assets, key = { it.id }, contentType = { "asset" }) { a ->
-                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Soft)) {
-                        AsyncImage(a.uri, a.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        IconButton(onClick = { update { it.copy(assets = it.assets.filter { x -> x.id != a.id }) } },
-                            modifier = Modifier.align(Alignment.TopEnd).size(30.dp)) {
-                            Icon(Icons.Filled.Close, "Remove", tint = Color.White,
-                                modifier = Modifier.background(TrueBlack.copy(alpha = 0.55f), CircleShape).padding(3.dp))
-                        }
-                        Text(a.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White,
-                            modifier = Modifier.align(Alignment.BottomStart)
-                                .background(TrueBlack.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ---------- Hashtag Generator ----------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -3694,6 +3703,7 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
     val context = LocalContext.current
     var pendingImport by remember { mutableStateOf<AppData?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -3719,31 +3729,38 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
         }
     }
     val workspaceListState = rememberRestoredLazyListState("tab-workspace")
-    Screen("Workspace") {
+    Screen(tr("workspace")) {
         LazyColumn(state = workspaceListState) {
             item {
                 // Social accounts first (user request), above AI providers.
                 SocialAccountsSection(d, update, toast)
-                SectionLabel("Settings")
-                MenuRow(Icons.Filled.Language, "Website", "WordPress sites for publishing") { go(Sub.Websites) }
-                SectionLabel("Appearance")
+                SectionLabel(tr("settings"))
+                MenuRow(Icons.Filled.Language, tr("websites"), "WordPress sites for publishing") { go(Sub.Websites) }
+                SectionLabel(tr("appearance"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     THEME_MODES.forEach { m ->
-                        Chip(m, d.themeMode == m) {
+                        Chip(tr(m.lowercase()), d.themeMode == m) {
                             update { it.copy(themeMode = m, themeMigrated = true) } }
                     }
                 }
                 Text("Light, Dark, or follow your phone (System). Applies everywhere instantly.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                SectionLabel("Publishing mode")
+                SectionLabel(tr("language"))
+                MenuRow(Icons.Filled.Language, tr("language"),
+                    appLanguage(d.languageCode).let {
+                        it.nativeName + " · " + it.englishName }) {
+                    showLanguagePicker = true }
+                Text(tr("language_note"),
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                SectionLabel(tr("publishing_mode"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Manual", "Approval", "Automatic").forEach { m ->
-                        Chip(m, d.publishingMode == m) { update { it.copy(publishingMode = m) } }
+                        Chip(tr(m.lowercase()), d.publishingMode == m) { update { it.copy(publishingMode = m) } }
                     }
                 }
                 Text("Automatic still respects per-brand caps and the kill switch on the server. Approval is the safe default.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                SectionLabel("Default AI text provider")
+                SectionLabel(tr("default_provider"))
                 Row(Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Ai.TEXT_PROVIDERS.forEach { p ->
@@ -3752,7 +3769,7 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 }
                 Text("Used by Hashtag Generator and other AI text tools, with the model you select below.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                SectionLabel("AI providers (your own keys)")
+                SectionLabel(tr("ai_providers"))
                 Text("Tap a provider to open it. Paste a key → Save key → pick a model; it closes by itself.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
             }
@@ -3769,7 +3786,7 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 Text("Keys are stored only on this phone in this build (app-private storage), are sent only to the provider's official API, and are never shown again in full or logged. Before public release they move to encrypted storage + your backend vault. Never share a key in chat.",
                     color = Muted, fontSize = 12.sp)
                 AiUsageSection(d, update, toast)
-                SectionLabel("Backup")
+                SectionLabel(tr("backup"))
                 Text("Export everything — brands, websites, drafts, posts, accounts, " +
                     "saved captions, API keys and settings — into one file. Import it on a " +
                     "new phone or after reinstalling to get it all back.",
@@ -3781,20 +3798,20 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                     fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton("Export backup", Modifier.weight(1f)) {
+                    PillButton(tr("export_backup"), Modifier.weight(1f)) {
                         val name = "digitalroom-backup-" +
                             SimpleDateFormat("yyyyMMdd", Locale.US).format(Date()) + ".json"
                         exportLauncher.launch(name)
                     }
-                    PillButton("Import backup", Modifier.weight(1f), dark = false) {
+                    PillButton(tr("import_backup"), Modifier.weight(1f), dark = false) {
                         importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     }
                 }
-                SectionLabel("App updates")
+                SectionLabel(tr("app_updates"))
                 Text("Current version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Ink)
                 Spacer(Modifier.height(10.dp))
-                PillButton("Check for updates", Modifier.fillMaxWidth()) { onCheckUpdate() }
+                PillButton(tr("check_updates"), Modifier.fillMaxWidth()) { onCheckUpdate() }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                     Text("Auto-check on app launch", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = Ink, modifier = Modifier.weight(1f))
@@ -3806,22 +3823,33 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 }
                 Text("The app checks GitHub Releases automatically on launch. When a newer release is published, it shows the feature list, downloads the APK, and opens the installer — updates install over the old app, no uninstall, no data loss.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                SectionLabel("Danger zone")
+                SectionLabel(tr("danger_zone"))
                 Text("Reset wipes everything on this phone — brands, keys, websites, " +
                     "drafts, posts and settings — back to a fresh install. " +
                     "Export a backup first if you might want it back.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
-                PillButton("Reset app", Modifier.fillMaxWidth(), dark = false) {
+                PillButton(tr("reset_app"), Modifier.fillMaxWidth(), dark = false) {
                     confirmReset = true }
-                SectionLabel("App logs")
-                MenuRow(Icons.Filled.Article, "View app logs",
+                SectionLabel(tr("app_logs"))
+                MenuRow(Icons.Filled.Article, tr("view_logs"),
                     "Events and errors for troubleshooting (no secrets)") { go(Sub.Logs) }
                 Spacer(Modifier.height(16.dp))
                 Text("DigitalRoom ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+    if (showLanguagePicker) {
+        LanguagePickerDialog(d.languageCode,
+            onDismiss = { showLanguagePicker = false },
+            onSelect = { code ->
+                // Instant apply (recomposition + RTL flip), then persist.
+                AppLanguageState.value = code
+                update { it.copy(languageCode = code) }
+                AppLog.log("Language changed: $code")
+                showLanguagePicker = false
+            })
     }
     if (confirmReset) {
         AlertDialog(onDismissRequest = { confirmReset = false }, containerColor = Card,

@@ -38,13 +38,26 @@ import kotlin.math.roundToLong
 // =====================================================================
 
 // ---------- Shared bits ----------
+/**
+ * Editable prose output (notes / summary / letter / script). When [d] is
+ * supplied the field is a FixWithAiField (grammar/polish + Undo); callers
+ * without AppData keep the plain field.
+ */
 @Composable
 fun JobOutputBox(label: String, value: String, onChange: (String) -> Unit,
-                 toast: (String) -> Unit, minLines: Int = 7) {
+                 toast: (String) -> Unit, minLines: Int = 7,
+                 d: AppData? = null, goWorkspace: (() -> Unit)? = null,
+                 contextHint: String = "") {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     SectionLabel(label)
-    Field(value, onChange, label, singleLine = false, minLines = minLines)
+    if (d != null) {
+        FixWithAiField(value, onChange, label, d, toast,
+            goWorkspace = goWorkspace, singleLine = false, minLines = minLines,
+            contextHint = contextHint.ifBlank { label })
+    } else {
+        Field(value, onChange, label, singleLine = false, minLines = minLines)
+    }
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PillButton("Copy", Modifier.weight(1f)) {
@@ -695,7 +708,9 @@ fun InterviewPrepScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                         { output = it.trim() }) { busy = false }
                 }
                 JobOutputBox("Your interview notes (edit freely)", output,
-                    { output = it }, toast, minLines = 9)
+                    { output = it }, toast, minLines = 9, d = d,
+                    goWorkspace = goWorkspace,
+                    contextHint = "interview preparation notes")
                 Spacer(Modifier.height(20.dp))
             }
         }
@@ -858,7 +873,9 @@ fun JobTrackerScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 Spacer(Modifier.height(8.dp))
                 Field(link, { link = it }, "Job link (optional)")
                 Spacer(Modifier.height(8.dp))
-                Field(notes, { notes = it }, "Notes", singleLine = false, minLines = 2)
+                FixWithAiField(notes, { notes = it }, "Notes", d, toast,
+                    goWorkspace = goWorkspace, singleLine = false, minLines = 2,
+                    contextHint = "job application tracker notes")
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton(if (editingId == null) "Add application" else "Save changes",
@@ -1027,8 +1044,10 @@ fun LinkedInScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                 Field(skills, { skills = it }, "Top skills (comma separated)",
                     singleLine = false, minLines = 2)
                 Spacer(Modifier.height(8.dp))
-                Field(achievement, { achievement = it },
-                    "Best achievement (with number if possible)")
+                FixWithAiField(achievement, { achievement = it },
+                    "Best achievement (with number if possible)", d, toast,
+                    goWorkspace = goWorkspace, singleLine = false, minLines = 2,
+                    contextHint = "LinkedIn best achievement")
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) {
@@ -1075,7 +1094,9 @@ fun LinkedInScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                     }
                 }
                 JobOutputBox("Summary / About (edit freely)", summary,
-                    { summary = it }, toast, minLines = 8)
+                    { summary = it }, toast, minLines = 8, d = d,
+                    goWorkspace = goWorkspace,
+                    contextHint = "LinkedIn summary / About")
                 SectionLabel("Samples by role")
             }
             items(LINKEDIN_SAMPLES.chunked(2),
@@ -1209,7 +1230,8 @@ fun ResignationScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                     refill(); toast("Filled — review before sending")
                 }
                 JobOutputBox("Your letter (edit freely)", letter, { letter = it },
-                    toast, minLines = 12)
+                    toast, minLines = 12, d = d, goWorkspace = goWorkspace,
+                    contextHint = "resignation letter")
                 Spacer(Modifier.height(10.dp))
                 GenerateButton(d, busy, "✦ AI polish letter", goWorkspace) {
                     if (letter.isBlank()) { toast("Letter is empty"); return@GenerateButton }
@@ -1411,7 +1433,8 @@ fun SalaryScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                         { script = it.trim() }) { busy = false }
                 }
                 JobOutputBox("Your script (edit freely)", script, { script = it },
-                    toast, minLines = 7)
+                    toast, minLines = 7, d = d, goWorkspace = goWorkspace,
+                    contextHint = "salary negotiation script")
                 Spacer(Modifier.height(20.dp))
             }
         }

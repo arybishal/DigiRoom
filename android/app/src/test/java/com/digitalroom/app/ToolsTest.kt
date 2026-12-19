@@ -54,25 +54,27 @@ class ToolsTest {
         assertEquals(DEFAULT_PINNED, AppData().pinnedTools)
     }
 
-    @Test fun toggleFavouriteAddRemoveFull() {
+    @Test fun toggleFavouriteAddRemoveUnlimited() {
         val (added, r1) = toggleFavouriteTool(listOf("hooks"), "caption")
         assertEquals(listOf("hooks", "caption"), added)
         assertEquals(FavouriteToggle.Added, r1)
         val (removed, r2) = toggleFavouriteTool(added, "hooks")
         assertEquals(listOf("caption"), removed)
         assertEquals(FavouriteToggle.Removed, r2)
-        // At max: nothing added, caller can toast honestly (no silent drop).
-        val full = (1..MAX_FAVOURITE_TOOLS).map { "t$it" }
-        val (unchanged, r3) = toggleFavouriteTool(full, "extra")
-        assertEquals(full, unchanged)
-        assertEquals(FavouriteToggle.Full, r3)
-        // Removing still works when full; duplicates are cleaned up.
-        val (afterRemove, r4) = toggleFavouriteTool(full + full.first(), full.first())
+        // Unlimited (v0.9.2): far beyond the old max of 8 still adds.
+        val many = (1..50).map { "t$it" }
+        val (grown, r3) = toggleFavouriteTool(many, "extra")
+        assertEquals(many + "extra", grown)
+        assertEquals(FavouriteToggle.Added, r3)
+        // Duplicates are cleaned up on remove.
+        val (afterRemove, r4) = toggleFavouriteTool(many + many.first(), many.first())
         assertEquals(FavouriteToggle.Removed, r4)
-        assertEquals(MAX_FAVOURITE_TOOLS - 1, afterRemove.size)
-        // Home list: user order kept, unknown ids dropped.
+        assertEquals(49, afterRemove.size)
+        // Home list: all favourites, user order kept, unknown ids dropped.
         assertEquals(listOf("hooks", "caption"),
             favouriteTools(listOf("hooks", "nope", "caption", "hooks")).map { it.id })
+        val twenty = ToolRegistry.take(20).map { it.id }
+        assertEquals(twenty, favouriteTools(twenty).map { it.id })
     }
 
     @Test fun backupIncludesNewData() {
@@ -138,12 +140,14 @@ class ToolsTest {
             "prompts", "video").forEach { assertNotNull(toolById(it)) }
         assertTrue(DEFAULT_PINNED.all { toolById(it) != null })
         assertTrue(ToolRegistry.all { it.category in TOOL_CATEGORIES })
-        // Change #10: platform/purpose categories, one category per tool,
-        // ids unchanged so favourites survive regrouping.
-        assertEquals(listOf("Social Media", "Instagram", "Facebook", "WhatsApp",
-            "YouTube", "TikTok", "WordPress", "Content", "Marketing", "Business",
-            "AI Tools", "Design", "Job", "Calculators", "Converters", "Developer Tools",
-            "Text Tools", "SEO Tools", "PDF Tools", "Nepal", "Productivity", "Manage"), TOOL_CATEGORIES)
+        // v0.9.2 catalogue order: 1) Social Media, 2) AI Tools, then all
+        // other categories, Manage last. One category per tool, ids
+        // unchanged so favourites survive regrouping.
+        assertEquals(listOf("Social Media", "AI Tools", "Instagram", "Facebook",
+            "WhatsApp", "YouTube", "TikTok", "Marketing", "Content", "WordPress",
+            "Design", "Business", "Job", "PDF Tools", "Calculators", "Converters",
+            "Developer Tools", "Text Tools", "SEO Tools", "Nepal", "Productivity",
+            "Manage"), TOOL_CATEGORIES)
         assertEquals("WhatsApp", toolById("whatsapp")?.category)
         assertEquals("YouTube", toolById("thumbnail")?.category)
         assertEquals("WordPress", toolById("blog")?.category)

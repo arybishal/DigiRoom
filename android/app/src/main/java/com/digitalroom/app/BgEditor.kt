@@ -177,6 +177,63 @@ enum class ExportAspect(val label: String, val ratio: Float?) {
     Original("Original", null), Square("1:1", 1f), Portrait("4:5", 0.8f), Story("9:16", 9f / 16f)
 }
 
+// ---------- Persisted editor state (Assets re-edit, v0.9.2) ----------
+// Compact "bg|shadow|aspect" string stored on the asset so reopening the
+// editor restores background + realistic shadow. AI-scene backgrounds
+// hold a Bitmap that cannot persist, so they encode as ai:<label> and
+// decode to Transparent (user regenerates the scene).
+fun encodeBgEditState(background: EditorBackground, shadow: ShadowSettings,
+                      aspect: ExportAspect): String {
+    val bg = when (background) {
+        is EditorBackground.Transparent -> "transparent"
+        is EditorBackground.Solid -> "solid:${background.argb}:${background.label}"
+        is EditorBackground.Gradient ->
+            "gradient:${background.top}:${background.bottom}:${background.label}"
+        is EditorBackground.AiScene -> "ai:${background.label}"
+    }
+    val sh = listOf(shadow.enabled, shadow.style.name, shadow.intensity,
+        shadow.softness, shadow.offsetX, shadow.offsetY).joinToString(",")
+    return "$bg|$sh|${aspect.name}"
+}
+
+data class BgEditState(val background: EditorBackground,
+                       val shadow: ShadowSettings, val aspect: ExportAspect)
+
+fun decodeBgEditState(text: String): BgEditState {
+    val parts = text.split("|")
+    val background: EditorBackground = when {
+        parts.isEmpty() || parts[0] == "transparent" || parts[0].startsWith("ai:") ->
+            EditorBackground.Transparent
+        parts[0].startsWith("solid:") -> {
+            val f = parts[0].split(":", limit = 3)
+            val argb = f.getOrNull(1)?.toIntOrNull()
+            if (argb == null) EditorBackground.Transparent
+            else EditorBackground.Solid(f.getOrNull(2)?.ifBlank { "Custom" } ?: "Custom", argb)
+        }
+        parts[0].startsWith("gradient:") -> {
+            val f = parts[0].split(":", limit = 4)
+            val top = f.getOrNull(1)?.toIntOrNull(); val bottom = f.getOrNull(2)?.toIntOrNull()
+            if (top == null || bottom == null) EditorBackground.Transparent
+            else EditorBackground.Gradient(
+                f.getOrNull(3)?.ifBlank { "Gradient" } ?: "Gradient", top, bottom)
+        }
+        else -> EditorBackground.Transparent
+    }
+    val sf = parts.getOrNull(1)?.split(",").orEmpty()
+    fun f(i: Int, def: Float) = sf.getOrNull(i)?.toFloatOrNull() ?: def
+    val shadow = ShadowSettings(
+        enabled = sf.getOrNull(0)?.toBoolean() ?: false,
+        style = ShadowStyle.entries.firstOrNull { it.name == sf.getOrNull(1) }
+            ?: ShadowStyle.Contact,
+        intensity = f(2, 0.35f).coerceIn(0f, 1f),
+        softness = f(3, 0.6f).coerceIn(0f, 1f),
+        offsetX = f(4, 0f).coerceIn(-1f, 1f),
+        offsetY = f(5, 0.15f).coerceIn(-1f, 1f))
+    val aspect = ExportAspect.entries.firstOrNull { it.name == parts.getOrNull(2) }
+        ?: ExportAspect.Original
+    return BgEditState(background, shadow, aspect)
+}
+
 /**
  * Final composite: background -> realistic shadow -> subject.
  * [aspect] pads the canvas (background fills the pad) for listing/social sizes.
@@ -281,12 +338,20 @@ fun BgEditorSection(
     original: Bitmap?,
     onComposite: (Bitmap) -> Unit,
     toast: (String) -> Unit,
+    // Re-edit from Assets: restore saved background/shadow/aspect and
+    // report every change so the caller can persist it on the asset.
+    initialEditState: String = "",
+    onEditState: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val initial = remember(foreground, initialEditState) {
+        decodeBgEditState(initialEditState) }
     var background by remember(foreground) {
-        mutableStateOf<EditorBackground>(EditorBackground.Transparent) }
-    var shadow by remember(foreground) { mutableStateOf(ShadowSettings()) }
-    var aspect by remember(foreground) { mutableStateOf(ExportAspect.Original) }
+        mutableStateOf<EditorBackground>(initial.background) }
+    var shadow by remember(foreground) { mutableStateOf(initial.shadow) }
+    var aspect by remember(foreground) { mutableStateOf(initial.aspect) }
+    LaunchedEffect(background, shadow, aspect) {
+        onEditState(encodeBgEditState(background, shadow, aspect)) }
     var showBefore by remember(foreground) { mutableStateOf(false) }
     var scene by remember { mutableStateOf("Studio") }
     var scenePrompt by remember { mutableStateOf(AI_BG_SCENES["Studio"].orEmpty()) }

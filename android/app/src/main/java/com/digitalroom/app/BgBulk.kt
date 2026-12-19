@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import java.io.File
 import java.io.FileOutputStream
@@ -48,8 +47,13 @@ data class BulkItem(
     val uri: String,
     val status: BulkStatus = BulkStatus.Waiting,
     val resultPath: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    // Alpha cutout file:// uri kept on the auto-saved asset for re-edit.
+    val cutoutUri: String? = null
 )
+
+private data class BulkOutput(val file: File, val cutoutUri: String,
+                              val width: Int, val height: Int)
 
 /** ZIP entry name, zero-padded so files sort in queue order. Pure/tested. */
 fun bulkZipEntryName(index: Int, total: Int): String {
@@ -138,7 +142,7 @@ fun BulkBgSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
             return
         }
         items = items.map { it.copy(status = BulkStatus.Waiting,
-            resultPath = null, error = null) }
+            resultPath = null, error = null, cutoutUri = null) }
         val (background, shadow, aspect) = bulkPresetSettings(preset, shadowOn)
         job = scope.launch {
             while (true) {
@@ -148,7 +152,7 @@ fun BulkBgSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     if (i == idx) it.copy(status = BulkStatus.Processing) else it }
                 try {
                     val uri = Uri.parse(items[idx].uri)
-                    val outFile = withContext(Dispatchers.Default) {
+                    val bulkOut = withContext(Dispatchers.Default) {
                         // Downscale large photos: bulk must not OOM the phone.
                         val bmp = decodeScaled(context, uri, 1600)
                             ?: throw IllegalStateException("Could not read this photo.")
@@ -159,11 +163,27 @@ fun BulkBgSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         FileOutputStream(file).use { stream ->
                             out.compress(android.graphics.Bitmap.CompressFormat.PNG,
                                 100, stream) }
-                        file
+                        // Separate alpha cutout so the asset stays re-editable.
+                        val cut = writeAssetBitmap(context, fg, "bg-cutout")
+                        BulkOutput(file, cut, out.width, out.height)
                     }
                     items = items.mapIndexed { i, it ->
                         if (i == idx) it.copy(status = BulkStatus.Done,
-                            resultPath = outFile.absolutePath) else it }
+                            resultPath = bulkOut.file.absolutePath,
+                            cutoutUri = bulkOut.cutoutUri) else it }
+                    // Auto-save each finished photo into Assets (file:// uri;
+                    // the old Save-all stored a FileProvider uri for a folder
+                    // missing from file_paths.xml, which threw and saved
+                    // nothing). Upsert per source+preset: re-runs update.
+                    update { data -> data.copy(assets = upsertAssets(data.assets,
+                        listOf(newAsset(
+                            label = "BG removed (bulk)",
+                            uri = Uri.fromFile(bulkOut.file).toString(),
+                            source = "Background Remover (bulk)", kind = "photo",
+                            originId = "bg-bulk-${items[idx].uri.hashCode()}-$preset",
+                            cutoutUri = bulkOut.cutoutUri,
+                            width = bulkOut.width, height = bulkOut.height,
+                            editState = encodeBgEditState(background, shadow, aspect))))) }
                 } catch (e: CancellationException) {
                     items = cancelBulkQueue(items); throw e
                 } catch (e: OutOfMemoryError) {
@@ -179,7 +199,7 @@ fun BulkBgSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
             }
             val done = items.count { it.status == BulkStatus.Done }
             val failed = items.count { it.status == BulkStatus.Failed }
-            toast("Bulk done: $done saved-ready" +
+            toast("Bulk done: $done auto-saved to Assets" +
                 if (failed > 0) ", $failed failed (see each photo)" else "")
         }
     }
@@ -310,13 +330,19 @@ fun BulkBgSection(d: AppData, update: ((AppData) -> AppData) -> Unit,
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Save all to Assets", Modifier.weight(1f), dark = false) {
-                    val newAssets = doneFiles.map { file ->
-                        val uri = FileProvider.getUriForFile(context,
-                            "${context.packageName}.fileprovider", file)
-                        AssetItem(newId(), uri.toString(), "BG removed (bulk)")
+                    // Already auto-saved per photo; this upserts the same
+                    // records (no duplicates) for anyone who expects the tap.
+                    val doneItems = items.filter {
+                        it.status == BulkStatus.Done && it.resultPath != null }
+                    val newAssets = doneItems.map { item ->
+                        newAsset(label = "BG removed (bulk)",
+                            uri = Uri.fromFile(File(item.resultPath!!)).toString(),
+                            source = "Background Remover (bulk)", kind = "photo",
+                            originId = "bg-bulk-${item.uri.hashCode()}-$preset",
+                            cutoutUri = item.cutoutUri.orEmpty())
                     }
-                    update { it.copy(assets = newAssets + it.assets) }
-                    toast("${newAssets.size} saved to Assets")
+                    update { it.copy(assets = upsertAssets(it.assets, newAssets)) }
+                    toast("${newAssets.size} in Assets \u2713")
                 }
                 PillButton("Export ZIP", Modifier.weight(1f), dark = false) {
                     scope.launch {

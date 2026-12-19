@@ -88,7 +88,29 @@ data class PromptItem(
     val id: String, val title: String, val category: String, val text: String,
     val favorite: Boolean = false, val createdAt: Long = 0
 )
-data class AssetItem(val id: String, val uri: String, val label: String)
+/**
+ * One item in the Assets Library (v0.9.2 gallery). [uri] is the display/
+ * share file ("" for a caption-only post); [cutoutUri] is the separate
+ * alpha-PNG subject for BG-remover assets so the editor can reopen and
+ * change background/shadow. All fields after [label] are defaulted so
+ * old JSON/backups (id/uri/label only) decode unchanged — kind/source
+ * are then inferred from the uri/label (see Assets.kt).
+ * kind: photo | design | pdf | post | "" (infer). [originId] identifies
+ * the producing output (post id, BG source, design values…) so auto-save
+ * upserts instead of duplicating on every edit/export.
+ */
+data class AssetItem(
+    val id: String, val uri: String, val label: String,
+    val source: String = "",          // e.g. "Background Remover", "AI Image"
+    val kind: String = "",            // photo | design | pdf | post | "" = infer
+    val createdAt: Long = 0,          // 0 = legacy/unknown date
+    val caption: String = "",         // composer posts
+    val cutoutUri: String = "",       // alpha PNG for BG re-edit
+    val mediaUris: List<String> = emptyList(), // composer post media
+    val originId: String = "",        // auto-save upsert key
+    val width: Int = 0, val height: Int = 0,   // masonry aspect (0 = unknown)
+    val editState: String = ""        // encoded BG editor bg/shadow/aspect
+)
 
 // ---- v0.6.0 "Plan & sell" models ----
 data class TrendNote(
@@ -184,6 +206,12 @@ data class CvEntry(
     val id: String, val heading: String = "", val organization: String = "",
     val period: String = "", val location: String = "", val bullets: String = ""
 )
+/** Europass language row: CEFR level (A1..C2, "" = not set) per skill. */
+data class EuropassLanguage(
+    val id: String, val language: String = "",
+    val listening: String = "", val reading: String = "",
+    val spoken: String = "", val writing: String = ""
+)
 data class CvDocument(
     val id: String, val title: String = "My CV", val templateId: String = "classic-ats",
     val fullName: String = "", val jobTitle: String = "", val email: String = "",
@@ -203,7 +231,13 @@ data class CvDocument(
     val accent: String = "Black",     // dark, print-safe accent name
     val showPhoto: Boolean = false, val photoUri: String = "",
     val showSkillRatings: Boolean = false,
-    val skillRatings: Map<String, Int> = emptyMap() // skill -> 1..5
+    val skillRatings: Map<String, Int> = emptyMap(), // skill -> 1..5
+    // v0.9.2 Europass mode — all defaulted so old JSON/backups decode as before.
+    val cvMode: String = "standard", // standard | europass
+    val dateOfBirth: String = "", val nationality: String = "",
+    val address: String = "", val motherTongue: String = "",
+    val languageSkills: List<EuropassLanguage> = emptyList(),
+    val digitalSkills: String = "", val additionalInfo: String = ""
 )
 data class JobApplication(
     val id: String, val company: String = "", val role: String = "",
@@ -291,6 +325,7 @@ data class AppData(
     val apiKeys: Map<String, String> = emptyMap(),
     val publishingMode: String = "Approval", // Manual | Approval | Automatic
     val themeMode: String = "System", // Light | Dark | System
+    val languageCode: String = DEFAULT_LANGUAGE_CODE, // v0.9.2 UI language (en default)
     val themeMigrated: Boolean = false, // v0.9.1 theme migration done
     val selectedModels: Map<String, String> = emptyMap(), // provider -> model name
     val defaultTextProvider: String = "Google Gemini", // Gemini | OpenAI | Groq | OpenRouter | OpenCode
@@ -468,11 +503,16 @@ object Store {
             put("accountIds", JSONArray(it.accountIds)); put("mediaUris", JSONArray(it.mediaUris))
             put("platformFields", JSONObject(it.platformFields)) }) } })
         put("assets", JSONArray().apply { d.assets.forEach { put(JSONObject().apply {
-            put("id", it.id); put("uri", it.uri); put("label", it.label) }) } })
+            put("id", it.id); put("uri", it.uri); put("label", it.label)
+            put("source", it.source); put("kind", it.kind); put("createdAt", it.createdAt)
+            put("caption", it.caption); put("cutoutUri", it.cutoutUri)
+            put("mediaUris", JSONArray(it.mediaUris)); put("originId", it.originId)
+            put("width", it.width); put("height", it.height); put("editState", it.editState) }) } })
         put("backendUrl", d.backendUrl)
         put("apiKeys", JSONObject(d.apiKeys))
         put("publishingMode", d.publishingMode)
         put("themeMode", d.themeMode)
+        put("languageCode", normalizeLanguageCode(d.languageCode))
         put("themeMigrated", d.themeMigrated)
         put("selectedModels", JSONObject(d.selectedModels))
         put("defaultTextProvider", d.defaultTextProvider)
@@ -571,7 +611,17 @@ object Store {
             put("fontScale", it.fontScale.toDouble()); put("spacing", it.spacing)
             put("accent", it.accent); put("showPhoto", it.showPhoto); put("photoUri", it.photoUri)
             put("showSkillRatings", it.showSkillRatings)
-            put("skillRatings", JSONObject(it.skillRatings)) }) } })
+            put("skillRatings", JSONObject(it.skillRatings))
+            put("cvMode", it.cvMode); put("dateOfBirth", it.dateOfBirth)
+            put("nationality", it.nationality); put("address", it.address)
+            put("motherTongue", it.motherTongue)
+            put("languageSkills", JSONArray().apply { it.languageSkills.forEach { l ->
+                put(JSONObject().apply {
+                    put("id", l.id); put("language", l.language)
+                    put("listening", l.listening); put("reading", l.reading)
+                    put("spoken", l.spoken); put("writing", l.writing) }) } })
+            put("digitalSkills", it.digitalSkills)
+            put("additionalInfo", it.additionalInfo) }) } })
         put("coverLetters", JSONArray().apply { d.coverLetters.forEach { put(JSONObject().apply {
             put("id", it.id); put("title", it.title); put("jobTitle", it.jobTitle)
             put("company", it.company); put("tone", it.tone); put("template", it.template)
@@ -650,7 +700,7 @@ object Store {
         when {
             inner != null && o.optString("app") == "DigitalRoom" -> decode(inner)
             inner != null -> null
-            o.has("brands") || o.has("apiKeys") || o.has("drafts") || o.has("wpSites") -> decode(o)
+            o.has("brands") || o.has("apiKeys") || o.has("drafts") || o.has("wpSites") || o.has("assets") -> decode(o)
             else -> null
         }
     } catch (e: Exception) { null }
@@ -693,7 +743,11 @@ object Store {
                 strList(r, "accountIds"), strList(r, "mediaUris"),
                 strMapOf(r, "platformFields")) }
         val assets = (0 until arr("assets").length()).map { val r = arr("assets").getJSONObject(it)
-            AssetItem(r.getString("id"), r.getString("uri"), r.optString("label")) }
+            AssetItem(r.getString("id"), r.optString("uri"), r.optString("label"),
+                r.optString("source"), r.optString("kind"), r.optLong("createdAt"),
+                r.optString("caption"), r.optString("cutoutUri"),
+                strList(r, "mediaUris"), r.optString("originId"),
+                r.optInt("width"), r.optInt("height"), r.optString("editState")) }
         fun strMap(name: String): Map<String, String> {
             val m = o.optJSONObject(name) ?: return emptyMap()
             return m.keys().asSequence().associateWith { m.optString(it) }
@@ -713,6 +767,7 @@ object Store {
                 o.optBoolean("onboardingDone", true),
                 o.optBoolean("themeMigrated", false)),
             themeMigrated = true,
+            languageCode = normalizeLanguageCode(o.optString("languageCode", DEFAULT_LANGUAGE_CODE)),
             selectedModels = strMap("selectedModels"),
             defaultTextProvider = o.optString("defaultTextProvider", "Google Gemini"),
             blogTemplateEnabled = o.optBoolean("blogTemplateEnabled", true),
@@ -827,7 +882,16 @@ object Store {
                     r.optBoolean("showSkillRatings"),
                     r.optJSONObject("skillRatings")?.let { m ->
                         m.keys().asSequence().associateWith { m.optInt(it).coerceIn(1, 5) }
-                    } ?: emptyMap()) },
+                    } ?: emptyMap(),
+                    r.optString("cvMode", "standard"), r.optString("dateOfBirth"),
+                    r.optString("nationality"), r.optString("address"),
+                    r.optString("motherTongue"),
+                    (r.optJSONArray("languageSkills") ?: JSONArray()).let { a ->
+                        (0 until a.length()).map { i -> val l = a.getJSONObject(i)
+                            EuropassLanguage(l.optString("id"), l.optString("language"),
+                                l.optString("listening"), l.optString("reading"),
+                                l.optString("spoken"), l.optString("writing")) } },
+                    r.optString("digitalSkills"), r.optString("additionalInfo")) },
             coverLetters = (0 until arr("coverLetters").length()).map { val r = arr("coverLetters").getJSONObject(it)
                 CoverLetter(r.optString("id"), r.optString("title", "Cover Letter"),
                     r.optString("jobTitle"), r.optString("company"),

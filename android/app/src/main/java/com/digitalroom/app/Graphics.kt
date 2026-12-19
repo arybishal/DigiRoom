@@ -368,7 +368,7 @@ fun CategoryHeader(category: String, count: Int) {
         verticalAlignment = Alignment.CenterVertically) {
         PosterArt(artKindForCategory(category), Modifier.size(width = 52.dp, height = 40.dp))
         Spacer(Modifier.width(12.dp))
-        Text(category, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+        Text(categoryLabel(category), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
             color = Ink, letterSpacing = (-0.3).sp, modifier = Modifier.weight(1f))
         Box(Modifier.clip(RoundedCornerShape(50)).background(LimeAccent)
             .padding(horizontal = 10.dp, vertical = 4.dp)) {

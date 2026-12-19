@@ -362,9 +362,11 @@ private fun GeneratedImageCard(uri: String, label: String, d: AppData,
             .clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Save to Assets", Modifier.weight(1f)) {
-                update { it.copy(assets = listOf(AssetItem(newId(), uri, label)) + it.assets) }
-                toast("Saved to Assets")
+            PillButton("Saved to Assets \u2713", Modifier.weight(1f)) {
+                // Auto-saved on generation; tap re-upserts (no duplicate).
+                update { it.copy(assets = upsertAssets(it.assets, listOf(
+                    newAsset(label, uri, label, "photo")))) }
+                toast("In Assets \u2713")
             }
             PillButton("Share", Modifier.weight(1f), dark = false) { shareImageUri(context, uri) }
         }
@@ -415,7 +417,7 @@ private fun GenerateMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
         !d.apiKeys["OpenAI"].isNullOrBlank()
     LazyColumn(state = rememberRestoredLazyListState("image-generate")) {
         item {
-            Text("Generate images with your Gemini or OpenAI key. Results save to Assets on tap.",
+            Text("Generate images with your Gemini or OpenAI key. Results auto-save to Assets.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(12.dp))
             Field(prompt, { prompt = it }, "Describe the image", singleLine = false, minLines = 3)
@@ -449,9 +451,12 @@ private fun GenerateMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             is Ai.Result.Err -> lastError = r.message
                         }
                     }
+                    if (out.isNotEmpty()) update { data -> data.copy(
+                        assets = upsertAssets(data.assets, out.map { uri ->
+                            newAsset("AI image", uri, "AI Image", "photo") })) }
                     results = out + results; busy = false
                     if (out.isEmpty()) toast(lastError.ifBlank { "Image generation failed" })
-                    else toast("${out.size} image(s) generated")
+                    else toast("${out.size} image(s) generated — saved to Assets")
                 }
             }
             if (busy) {
@@ -526,7 +531,12 @@ private fun ThumbnailMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                 thumbnailPrompt(topic.trim(), text, style),
                                 d.apiKeys, d.defaultTextProvider, "16:9")) {
                             is Ai.Result.Ok -> saveGeneratedImage(context, r.value.bytes, "Thumbnail")
-                                ?.let { results = listOf(it) + results; toast("Thumbnail generated") }
+                                ?.let { uri ->
+                                    update { data -> data.copy(assets = upsertAssets(
+                                        data.assets, listOf(newAsset("Thumbnail", uri,
+                                            "Thumbnail Maker", "photo")))) }
+                                    results = listOf(uri) + results
+                                    toast("Thumbnail generated — saved to Assets") }
                             is Ai.Result.Err -> toast(r.message)
                         }
                         busy = false
@@ -604,6 +614,7 @@ private fun ProductMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Bitmap?>(null) }
     var resultUri by remember { mutableStateOf<String?>(null) }
+    var resultCutoutUri by remember { mutableStateOf("") }
     val pick = rememberImagePicker { photoUri = it.toString(); result = null; resultUri = null }
 
     fun process() {
@@ -645,9 +656,31 @@ private fun ProductMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     else -> posterComposite(fg, headline)
                 }
                 result = out
-                resultUri = withContext(Dispatchers.IO) {
+                val savedUri = withContext(Dispatchers.IO) {
                     saveBitmapAsset(context, out, "Product photo") }
-                toast("Product photo ready")
+                resultUri = savedUri
+                // Auto-save to Assets with the alpha cutout, so the
+                // background/shadow can be re-edited from the gallery.
+                if (savedUri != null) {
+                    val cutoutUri = withContext(Dispatchers.IO) {
+                        writeAssetBitmap(context, fg, "product-cutout") }
+                    resultCutoutUri = cutoutUri
+                    val editState = when (bgChoice) {
+                        "White" -> encodeBgEditState(BG_SOLID_PRESETS[0],
+                            ShadowSettings(), ExportAspect.Original)
+                        "Black" -> encodeBgEditState(BG_SOLID_PRESETS[3],
+                            ShadowSettings(), ExportAspect.Original)
+                        else -> ""
+                    }
+                    update { data -> data.copy(assets = upsertAssets(data.assets,
+                        listOf(newAsset("Product photo", savedUri, "Product Photo",
+                            "photo",
+                            originId = "product-${uri.hashCode()}-$bgChoice",
+                            cutoutUri = cutoutUri,
+                            width = out.width, height = out.height,
+                            editState = editState)))) }
+                }
+                toast("Product photo ready — saved to Assets")
             } catch (e: Exception) {
                 toast(e.message ?: "Could not enhance that photo. Try another photo.")
             }
@@ -702,11 +735,12 @@ private fun ProductMode(d: AppData, update: ((AppData) -> AppData) -> Unit,
                                   else "Could not save to gallery")
                         }
                     }
-                    PillButton("Save to Assets", Modifier.weight(1f), dark = false) {
+                    PillButton("Saved to Assets \u2713", Modifier.weight(1f), dark = false) {
                         resultUri?.let { uri ->
-                            update { it.copy(assets = listOf(
-                                AssetItem(newId(), uri, "Product photo")) + it.assets) }
-                            toast("Saved to Assets")
+                            update { it.copy(assets = upsertAssets(it.assets, listOf(
+                                newAsset("Product photo", uri, "Product Photo",
+                                    "photo", cutoutUri = resultCutoutUri)))) }
+                            toast("In Assets \u2713")
                         } ?: toast("Result file not ready yet")
                     }
                 }

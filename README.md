@@ -63,7 +63,7 @@ It is built around three ideas:
   writers, storyboard, character sheets, AI video prompts, model arena.
 - **Freelancers & small businesses** — invoices, quotations, receipts,
   estimates, business cards, letterheads, price lists, menus, ID cards.
-- **Job seekers** — CV maker with 18 ATS templates, cover letters,
+- **Job seekers** — CV maker with 35 templates (ATS, premium/photo, Europass), cover letters,
   interview prep, application tracker, LinkedIn and salary tools.
 - **Everyone** — 19 PDF tools, 61 calculator-suite tools, Nepali calendar,
   Preeti ↔ Unicode, Gulf gratuity/VAT calculators and more.
@@ -149,7 +149,7 @@ fabricated stats", "simple words", "always end with a CTA".
 
 Every tool lives in exactly **one** category (no duplicates), is searchable
 from Create, and can be favourited with the heart at the top of the tool —
-favourites appear on Home (max 8). Templates everywhere open a **fullscreen
+favourites appear on Home (unlimited). Templates everywhere open a **fullscreen
 preview** with a demo-data toggle, "Use template", demo autofill and
 **AI fill** of the whole document.
 
@@ -162,14 +162,6 @@ Reel Cover Maker · Bio Generator · First Comment Generator · Repost Reminder 
 Engagement Calculator · Best Time Planner · Story Ideas · Giveaway Picker ·
 Link-in-Bio Page Maker
 
-### Marketing (19)
-URL Shortener (is.gd/v.gd/TinyURL + QR + history) · Campaigns · Landing Page
-(12 templates + AI writer + HTML/WordPress export) · Ad Copy · SEO Toolkit ·
-Analytics · Keyword Planner · UTM + QR · Competitor Tracker · Funnel Builder ·
-Ad Budget Planner · ROAS/CPA Calculator · Audience Persona · Content Pillars ·
-A/B Test Tracker · Email Subject Tester · UTM Campaign Manager · Review Reply ·
-Offer/Pricing Page Generator
-
 ### AI Tools (22)
 **Image to Prompt** (photo → exact prompt, Midjourney/SD/Flux/DALL·E variants) ·
 Prompt Writer/Enhancer · Negative Prompt · Script Writer · AI Series Writer ·
@@ -181,21 +173,45 @@ Model Arena · Fashion Try-On · Prompt Library · **Background Remover**
 (3 on-device models, background editor, AI backgrounds, realistic shadow,
 e-commerce preset, **bulk mode** with ZIP export)
 
+### WhatsApp (1) · YouTube (2)
+WhatsApp Broadcast Writer · Thumbnail Generator · YouTube Chapters
+(Instagram/Facebook/TikTok categories appear automatically once a
+platform-only tool exists — cross-platform tools live in Social Media.)
+
+### Marketing (19)
+URL Shortener (is.gd/v.gd/TinyURL + QR + history) · Campaigns · Landing Page
+(12 templates + AI writer + HTML/WordPress export) · Ad Copy · SEO Toolkit ·
+Analytics · Keyword Planner · UTM + QR · Competitor Tracker · Funnel Builder ·
+Ad Budget Planner · ROAS/CPA Calculator · Audience Persona · Content Pillars ·
+A/B Test Tracker · Email Subject Tester · UTM Campaign Manager · Review Reply ·
+Offer/Pricing Page Generator
+
+### Content (4)
+Email Writer · **Plagiarism/Originality Check** (exact-phrase + MiniLM
+semantic, in the Article Writer and standalone) · Voice to Content ·
+Podcast Notes
+
+### WordPress (4)
+Blog Writer / Content Studio (topic → brief → full article with featured +
+in-article AI images → publish to your site) · Drafts · Article Templates ·
+Websites (multiple WordPress sites, Application Passwords)
+
 ### Design (7)
 Meme Generator · Quote Image Maker · Festival Poster (Dashain/Tihar/Eid/
-Christmas/New Year) · Menu Maker · Price List Maker · ID Card Maker ·
-Invitation Maker — each with 10 templates, photo/logo upload, manual PNG/PDF
-download and **Generate with AI** from your filled details.
-
-### Job (19)
-**CV Maker** (18 ATS-friendly templates, live preview, AI generate/fill,
-ATS keyword check vs a job description, styled PDF) · Cover Letter Maker ·
-Interview Prep (sample Q&A by role) · Job Application Tracker · LinkedIn
-Profile · Resignation Letter · Salary & Offers · Notice Period · Experience
-Calculator · JD Matcher · Portfolio Page · Reference Letter · Thank-you Email ·
-Follow-up Email · Skill Gap Planner · Salary Slip Analyzer · Experience
-Letter · Internship Application · Remote Job Toolkit — with pre-made
-templates/samples in every tool.
+Christmas/New Year) · Menu Maker · Price List Maker (10 templates each) ·
+**ID Card Maker** (25 realistic original templates — university, school,
+office/corporate, hospital, press/media, event staff, gym, library,
+generic government-style with no official seals/logos, student/employee/
+visitor and more; front + back preview, photo + logo, real QR/barcode, ID
+number, validity/expiry and signature strip; PNG per side, PDF with both
+sides) · **Invitation Maker** (24 premium elegant templates — wedding,
+anniversary, birthday kids/adult, baby shower, engagement, housewarming,
+corporate event, graduation and more; every element editable — names,
+date/time, venue, message, colours, font style, photo, RSVP and QR
+location). All design makers: fullscreen template preview with demo
+autofill, photo + logo upload, manual PNG/PDF download, **Generate with
+AI** from your filled details, and a **Fix with AI** button on every text
+field (grammar/professional polish that keeps your facts, with undo).
 
 ### Business (22)
 Client Reports · Invoice/Quotation Maker Pro (7 templates, clients, services,
@@ -204,6 +220,19 @@ Sales Order · Proforma Invoice · Work Order · Account Statement · Packing Sl
 Timesheet · Attendance · Certificate · Business Card · Letterhead · Site Visit
 Report · Quotation · Template Library (7 countries × 5 categories) ·
 Passport Photo Maker · Barcode Generator · Label Maker
+
+### Job (19)
+**CV Maker** (35 templates — ATS-safe, premium/photo and Europass with
+Europe-standard sections + CEFR A1-C2 language grid; live/fullscreen preview
+with demo autofill, in-editor **Autofill with AI**, **Fix with AI** on every
+text field with undo, editable/reorderable sections, ATS keyword check vs a
+job description, styled PDF incl. Europass PDF) · Cover Letter Maker ·
+Interview Prep (sample Q&A by role) · Job Application Tracker · LinkedIn
+Profile · Resignation Letter · Salary & Offers · Notice Period · Experience
+Calculator · JD Matcher · Portfolio Page · Reference Letter · Thank-you Email ·
+Follow-up Email · Skill Gap Planner · Salary Slip Analyzer · Experience
+Letter · Internship Application · Remote Job Toolkit — with pre-made
+templates/samples in every tool.
 
 ### PDF Tools (19) — 100% on-device
 PDF Editor · Merge · Split · Extract Pages · Delete Pages · Rotate · Reorder ·
@@ -222,20 +251,17 @@ case converter, lorem ipsum, duplicate-line removal, sort lines, find &
 replace, text diff; keyword density, meta title width, robots.txt and
 llms.txt generators.
 
-### WordPress (4) · Content (4) · WhatsApp (1) · YouTube (2)
-Blog Writer / Content Studio (topic → brief → full article with featured +
-in-article AI images → publish to your site) · Drafts · Article Templates ·
-Websites (multiple WordPress sites, Application Passwords) · Email Writer ·
-**Plagiarism/Originality Check** (exact-phrase + MiniLM semantic, in the
-Article Writer and standalone) · Voice to Content · Podcast Notes ·
-WhatsApp Broadcast Writer · Thumbnail Generator · YouTube Chapters
-
-### Nepal (4) · Productivity (8) · Manage (6)
+### Nepal (4)
 Preeti ↔ Unicode · Nepal Postal Code · Nepali Document Templates · Nepali
-Calendar (BS ⇄ AD + festival countdown) · Meeting to Tasks · Decision Maker ·
-Habit Tracker · Expense Tracker · Pomodoro Timer · Meeting Agenda · Daily
-Planner · Water Tracker · Brands · Writing Rules · Assets · Automation Recipes ·
-Workspace · Expiry Reminder
+Calendar (BS ⇄ AD + festival countdown)
+
+### Productivity (8)
+Meeting to Tasks · Decision Maker · Habit Tracker · Expense Tracker ·
+Pomodoro Timer · Meeting Agenda · Daily Planner · Water Tracker
+
+### Manage (6)
+Brands · Writing Rules · Assets · Automation Recipes · Workspace ·
+Expiry Reminder
 
 ---
 
@@ -323,4 +349,4 @@ MiniLM: Apache-2.0; BEN2: MIT).
 
 ---
 
-<p align="center">Made by <strong>Bishal Aryal</strong> · DigiRoom v0.9.1</p>
+<p align="center">Made by <strong>Bishal Aryal</strong> · DigiRoom v0.9.2</p>

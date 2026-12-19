@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 // =====================================================================
@@ -189,7 +192,7 @@ fun ExtraToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -
                 Field18("bonus", "Guarantee / bonus (optional)")),
             "product", d, update, back, goWorkspace, toast)
         "carousel-maker" -> CarouselScreen(d, update, back, goWorkspace, toast)
-        "reel-cover" -> ReelCoverScreen(d, back, goWorkspace, toast)
+        "reel-cover" -> ReelCoverScreen(d, update, back, goWorkspace, toast)
         "bio-generator" -> AiTool18(toolId, "Bio Generator",
             "Profile bios sized for each platform, in your tone.",
             listOf(Field18("platform", "Platform",
@@ -776,6 +779,7 @@ fun shareHtmlFile(context: Context, html: String, fileName: String, toast: (Stri
 fun CarouselScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () -> Unit,
                    goWorkspace: () -> Unit, toast: (String) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(
         "5 mistakes killing your Instagram reach\nSwipe to fix them today\n\n" +
         "1. No hook in 2 seconds\nStart with the result, not your logo.\n\n" +
@@ -850,6 +854,21 @@ fun CarouselScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () 
                             (handle.ifBlank { "DigiRoom" }) + "   ${i + 1}/${slides.size}",
                             style, 1080, 1350)
                     }
+                    // Auto-save every slide to Assets (upsert per slide of
+                    // this carousel text+style, so re-export updates).
+                    scope.launch {
+                        val assets = withContext(Dispatchers.IO) {
+                            bitmaps.mapIndexed { i, bmp -> newAsset(
+                                label = "Carousel slide ${i + 1}/${slides.size}",
+                                uri = writeAssetBitmap(context, bmp, "carousel"),
+                                source = "Carousel Maker", kind = "design",
+                                originId = "carousel-${text.hashCode()}-" +
+                                    "${styleName.hashCode()}-$i",
+                                width = bmp.width, height = bmp.height) }
+                        }
+                        update { it.copy(assets = upsertAssets(it.assets, assets)) }
+                        toast("${assets.size} slides saved to Assets")
+                    }
                     sharePngs(context, bitmaps, "digiroom-carousel", toast)
                 }
                 Spacer(Modifier.height(24.dp))
@@ -859,9 +878,11 @@ fun CarouselScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, back: () 
 }
 
 @Composable
-fun ReelCoverScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
+fun ReelCoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
+                    back: () -> Unit, goWorkspace: () -> Unit,
                     toast: (String) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("3 mistakes killing your reach") }
     var subtitle by remember { mutableStateOf("Fix #2 today — it takes 5 minutes") }
     var handle by remember { mutableStateOf("") }
@@ -911,9 +932,21 @@ fun ReelCoverScreen(d: AppData, back: () -> Unit, goWorkspace: () -> Unit,
                 Spacer(Modifier.height(14.dp))
                 PillButton("Export PNG cover", Modifier.fillMaxWidth()) {
                     if (title.isBlank()) { toast("Write a title first"); return@PillButton }
-                    sharePngs(context, listOf(renderDesignBitmap(title, subtitle,
-                        handle.ifBlank { "DigiRoom" }, style, 1080, 1920)),
-                        "digiroom-reel-cover", toast)
+                    val bmp = renderDesignBitmap(title, subtitle,
+                        handle.ifBlank { "DigiRoom" }, style, 1080, 1920)
+                    // Auto-save the cover to Assets (upsert per title+style).
+                    scope.launch {
+                        val uri = withContext(Dispatchers.IO) {
+                            writeAssetBitmap(context, bmp, "reel-cover") }
+                        update { it.copy(assets = upsertAssets(it.assets, listOf(
+                            newAsset("Reel cover: ${title.take(40)}", uri,
+                                "Reel Cover Maker", "design",
+                                originId = "reel-cover-${title.hashCode()}-" +
+                                    "${subtitle.hashCode()}-${styleName.hashCode()}",
+                                width = bmp.width, height = bmp.height)))) }
+                        toast("Cover saved to Assets")
+                    }
+                    sharePngs(context, listOf(bmp), "digiroom-reel-cover", toast)
                 }
                 SectionLabel("AI title ideas")
                 Field(topic, { topic = it }, "Video topic")

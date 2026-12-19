@@ -44,6 +44,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -177,9 +178,13 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var downloadProgress by remember { mutableStateOf(0f) }
     var cacheRefresh by remember { mutableStateOf(0) }
     var bulkMode by remember { mutableStateOf(false) }
+    // BG editor state (background/shadow/aspect) persisted on the asset.
+    var editorState by remember { mutableStateOf("") }
+    var cutoutAssetUri by remember { mutableStateOf("") }
 
     fun process(uri: Uri) {
         busy = true; error = null; foreground = null; editorBitmap = null
+        editorState = ""; cutoutAssetUri = ""
         scope.launch {
             try {
                 val bmp = withContext(Dispatchers.IO) { decodeScaled(context, uri) }
@@ -231,6 +236,40 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         val file = File(dir, "digitalroom-bg-${System.currentTimeMillis()}.png")
         FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return file
+    }
+
+    /**
+     * Auto-save the edited result into Assets (v0.9.2). The composite and
+     * the separate alpha cutout are written as app-private files and the
+     * record stores file:// uris — the old path stored a FileProvider
+     * content:// uri, which left the asset blank in the gallery. Upsert
+     * by source photo, so editor tweaks update one asset, never pile up.
+     */
+    suspend fun saveResultToAssets(): Boolean {
+        val bmp = resultBitmap() ?: return false
+        val fg = foreground ?: return false
+        val (uri, cutoutUri) = withContext(Dispatchers.IO) {
+            val compositeUri = writeAssetBitmap(context, bmp, "bg-edited")
+            val cut = cutoutAssetUri.ifBlank {
+                writeAssetBitmap(context, fg, "bg-cutout") }
+            compositeUri to cut
+        }
+        cutoutAssetUri = cutoutUri
+        update { it.copy(assets = upsertAssets(it.assets, listOf(newAsset(
+            label = "BG removed", uri = uri, source = "Background Remover",
+            kind = "photo",
+            originId = "bg-${(sourceUri?.toString() ?: "").hashCode()}",
+            cutoutUri = cutoutUri, width = bmp.width, height = bmp.height,
+            editState = editorState)))) }
+        return true
+    }
+
+    // Debounced auto-save: once the editor settles (background/shadow/
+    // aspect change), the result lands in Assets without any tap.
+    LaunchedEffect(editorBitmap, foreground, editorState) {
+        if (foreground == null || editorBitmap == null || busy) return@LaunchedEffect
+        delay(900)
+        saveResultToAssets()
     }
 
     Screen("Background Remover", onBack = back) {
@@ -302,7 +341,12 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     original = original,
                     onComposite = { editorBitmap = it },
                     toast = toast,
+                    onEditState = { editorState = it },
                 )
+                Spacer(Modifier.height(10.dp))
+                Text("Auto-saves to Assets as you edit — reopen it there any " +
+                    "time to change the background or shadow.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                 Spacer(Modifier.height(16.dp))
                 PillButton("Save PNG to gallery", Modifier.fillMaxWidth()) {
                     val bmp = resultBitmap() ?: return@PillButton
@@ -329,13 +373,10 @@ fun BgRemoverScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                             }, "Share image"))
                     }
                     PillButton("Save to Assets", Modifier.weight(1f), dark = false) {
-                        val file = writeResultFile(File(context.filesDir, "bg-remover"))
-                            ?: return@PillButton
-                        val uri = FileProvider.getUriForFile(
-                            context, "${context.packageName}.fileprovider", file)
-                        update { it.copy(assets = listOf(
-                            AssetItem(newId(), uri.toString(), "BG removed")) + it.assets) }
-                        toast("Saved to Assets")
+                        scope.launch {
+                            toast(if (saveResultToAssets()) "Saved to Assets ✓"
+                                  else "Nothing to save yet")
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))

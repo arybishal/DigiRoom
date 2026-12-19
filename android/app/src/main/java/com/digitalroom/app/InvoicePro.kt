@@ -767,7 +767,8 @@ fun SavedItemsDialog(d: AppData, update: ((AppData) -> AppData) -> Unit,
 
 @Composable
 fun AiInvoiceDialog(d: AppData, onClose: () -> Unit,
-                    onDraft: (AiInvoiceDraft) -> Unit, toast: (String) -> Unit) {
+                    onDraft: (AiInvoiceDraft) -> Unit, toast: (String) -> Unit,
+                    goWorkspace: (() -> Unit)? = null) {
     var desc by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -779,9 +780,11 @@ fun AiInvoiceDialog(d: AppData, onClose: () -> Unit,
                     "You review and edit everything before saving.",
                     color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(12.dp))
-                Field(desc, { desc = it },
-                    "e.g. Social media for ABC Cafe, 4 reels at 2500, management 20000, due in 7 days",
-                    singleLine = false, minLines = 3)
+                FixWithAiField(desc, { desc = it },
+                    "Describe the work — e.g. Social media for ABC Cafe, 4 reels at 2500, management 20000, due in 7 days",
+                    d, toast, goWorkspace = goWorkspace,
+                    singleLine = false, minLines = 3,
+                    contextHint = "invoice work description")
                 if (!aiReady(d)) {
                     Spacer(Modifier.height(10.dp))
                     Text("Add your ${d.defaultTextProvider} API key + model in " +

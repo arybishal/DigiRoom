@@ -202,16 +202,18 @@ data class ToolDef(
     val sub: Sub? = null, val tab: Tab? = null
 )
 
-// Categories are by platform first, then purpose (Change #10). A tool that
-// spans several platforms lives in "Social Media"; platform categories
-// (Instagram/Facebook/TikTok/Job) stay in the order list and appear in the
+// Catalogue order (v0.9.2): 1) Social Media, 2) AI Tools, then all other
+// categories (platforms, marketing/content, …), with Manage last. A tool
+// that spans several platforms lives in "Social Media"; platform categories
+// (Instagram/Facebook/TikTok) stay in the order list and appear in the
 // catalogue as soon as a platform-specific tool exists — empty categories
 // are hidden. Tool ids never change, so favourites/pins survive regrouping.
 val TOOL_CATEGORIES = listOf(
-    "Social Media", "Instagram", "Facebook", "WhatsApp", "YouTube", "TikTok",
-    "WordPress", "Content", "Marketing", "Business", "AI Tools", "Design", "Job",
-    "Calculators", "Converters", "Developer Tools", "Text Tools", "SEO Tools",
-    "PDF Tools", "Nepal", "Productivity", "Manage")
+    "Social Media", "AI Tools",
+    "Instagram", "Facebook", "WhatsApp", "YouTube", "TikTok",
+    "Marketing", "Content", "WordPress", "Design", "Business", "Job",
+    "PDF Tools", "Calculators", "Converters", "Developer Tools", "Text Tools",
+    "SEO Tools", "Nepal", "Productivity", "Manage")
 
 val ToolRegistry: List<ToolDef> = listOf(
     // Social Media (cross-platform)
@@ -261,7 +263,7 @@ val ToolRegistry: List<ToolDef> = listOf(
     *DesignToolsRegistry.toTypedArray(),
     *Extra091Registry.toTypedArray(),
     // PDF Tools (on-device, PdfBox-Android)
-    ToolDef("pdf-editor", "PDF Editor", Icons.Filled.PictureAsPdf, "PDF Tools", "pdf editor edit pages tools", Sub.PdfTool("editor")),
+    ToolDef("pdf-editor", "PDF Editor", Icons.Filled.PictureAsPdf, "PDF Tools", "pdf editor edit text annotate highlight draw sign cover image", Sub.PdfTool("editor")),
     ToolDef("pdf-merge", "Merge PDF", Icons.Filled.CallMerge, "PDF Tools", "pdf merge combine join", Sub.PdfTool("merge")),
     ToolDef("pdf-split", "Split PDF", Icons.Filled.CallSplit, "PDF Tools", "pdf split pages separate", Sub.PdfTool("split")),
     ToolDef("pdf-extract", "Extract Pages", Icons.Filled.ContentCut, "PDF Tools", "pdf extract pages select", Sub.PdfTool("extract")),
@@ -283,7 +285,7 @@ val ToolRegistry: List<ToolDef> = listOf(
     // Document generators / Nepal / template library (change #17)
     *DocSuiteTools.toTypedArray(),
     // Job
-    ToolDef("cv", "CV Maker", Icons.Filled.Description, "Job", "cv resume maker ats templates job application biodata", Sub.CvMaker),
+    ToolDef("cv", "CV Maker", Icons.Filled.Description, "Job", "cv resume maker ats templates europass europe cefr photo job application biodata", Sub.CvMaker),
     ToolDef("cover", "Cover Letter", Icons.Filled.Email, "Job", "cover letter maker job application apply", Sub.CoverLetter),
     ToolDef("interview", "Interview Prep", Icons.Filled.Forum, "Job", "interview prep questions answers practice hr round", Sub.InterviewPrep),
     ToolDef("job-tracker", "Job Tracker", Icons.Filled.PlaylistAdd, "Job", "job application tracker applied status follow up pipeline", Sub.JobTracker),
@@ -319,27 +321,21 @@ fun toolById(id: String): ToolDef? = toolRegistryById[id]
 // The heart at the top of every tool screen, long-press pinning in the
 // Create catalogue and the Home "Favourite tools" section all read/write
 // this same list — there is no second favourites system.
-const val MAX_FAVOURITE_TOOLS = 8
-
-enum class FavouriteToggle { Added, Removed, Full }
+enum class FavouriteToggle { Added, Removed }
 
 /**
- * Toggle [id] in the favourites list. Returns the new list + what happened,
- * so callers can toast honestly — when the list is already at
- * [MAX_FAVOURITE_TOOLS], nothing is added (never silently dropped).
+ * Toggle [id] in the favourites list. Favourites are unlimited (v0.9.2 —
+ * the old max-8 cap is gone); Home shows all of them in its scrollable list.
  */
 fun toggleFavouriteTool(pinned: List<String>, id: String): Pair<List<String>, FavouriteToggle> {
     val cur = pinned.distinct()
-    return when {
-        id in cur -> (cur - id) to FavouriteToggle.Removed
-        cur.size >= MAX_FAVOURITE_TOOLS -> cur to FavouriteToggle.Full
-        else -> (cur + id) to FavouriteToggle.Added
-    }
+    return if (id in cur) (cur - id) to FavouriteToggle.Removed
+    else (cur + id) to FavouriteToggle.Added
 }
 
-/** Favourited tools in the user's order; unknown ids dropped, capped at max. */
+/** All favourited tools in the user's order; unknown ids dropped. */
 fun favouriteTools(pinned: List<String>): List<ToolDef> =
-    pinned.distinct().mapNotNull { toolById(it) }.take(MAX_FAVOURITE_TOOLS)
+    pinned.distinct().mapNotNull { toolById(it) }
 
 // ---------- Shared scaffold ----------
 /** Runs generateText with the default provider; returns text or throws message via callback. */

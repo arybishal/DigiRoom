@@ -503,7 +503,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
     var selectedDay by rememberRestoredValue("calendar-selected-day", System.currentTimeMillis())
     val cal = Calendar.getInstance().apply { timeInMillis = cursor }
     val year = cal.get(Calendar.YEAR); val month = cal.get(Calendar.MONTH)
-    val monthName = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(cursor))
+    val monthName = SimpleDateFormat("MMMM yyyy", appLocale()).format(Date(cursor))
     val today = System.currentTimeMillis()
 
     fun shift(amount: Int) {
@@ -516,14 +516,15 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
         cursor = c.timeInMillis
     }
 
-    Screen("Calendar") {
+    Screen(tr("calendar")) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            PillButton("+ New post", Modifier.weight(1f)) { go(Sub.Composer(null)) }
-            PillButton("Bulk add", Modifier.weight(1f), dark = false) { go(Sub.BulkSchedule) }
+            PillButton("+ " + tr("new_post"), Modifier.weight(1f)) { go(Sub.Composer(null)) }
+            PillButton(tr("bulk_add"), Modifier.weight(1f), dark = false) { go(Sub.BulkSchedule) }
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Month", "Week", "List").forEach { v -> Chip(v, view == v) { view = v } }
+            listOf("Month", "Week", "List").forEach { v ->
+                Chip(tr(v.lowercase()), view == v) { view = v } }
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(32.dp))
@@ -533,15 +534,15 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(when (view) {
                             "Month" -> monthName
-                            "Week" -> "Week of " + SimpleDateFormat("d MMM", Locale.getDefault())
+                            "Week" -> tr("week") + " · " + SimpleDateFormat("d MMM", appLocale())
                                 .format(Date(weekStart(cursor)))
-                            else -> "All posts"
+                            else -> tr("all_posts")
                         }, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f))
                         IconButton(onClick = { shift(-1) }) {
                             Icon(Icons.Filled.ChevronLeft, "Previous", tint = Color.White) }
                         TextButton(onClick = { cursor = today; selectedDay = today }) {
-                            Text("Today", color = Accent, fontWeight = FontWeight.SemiBold) }
+                            Text(tr("today"), color = Accent, fontWeight = FontWeight.SemiBold) }
                         IconButton(onClick = { shift(1) }) {
                             Icon(Icons.Filled.ChevronRight, "Next", tint = Color.White) }
                     }
@@ -610,7 +611,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         item {
                             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(SimpleDateFormat("EEE d MMM", Locale.getDefault())
+                                Text(SimpleDateFormat("EEE d MMM", appLocale())
                                     .format(Date(dayMs)),
                                     color = if (sameDay(dayMs, today)) Accent else Ink,
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -637,7 +638,7 @@ fun CalendarProScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     Spacer(Modifier.height(16.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
                         .background(Charcoal).padding(18.dp)) {
-                        Text("Best times to post", color = Ink, fontSize = 16.sp,
+                        Text(tr("best_times"), color = Ink, fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold)
                         Text("General guidance for each platform — not your account's analytics. " +
                             "Your own audience may differ; watch what works and adjust.",
@@ -1869,7 +1870,7 @@ fun InvoicesScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 note = draft.note,
                 dueAt = if (draft.dueDays > 0) now + draft.dueDays * 86_400_000L else 0))
             toast("AI draft ready — review and save")
-        }, toast = toast)
+        }, toast = toast, goWorkspace = goWorkspace)
     if (showEditor) {
         editing?.let { start ->
             InvoiceEditorDialog(start, d, update,
@@ -2005,11 +2006,14 @@ private fun InvoiceEditorDialog(start: Invoice, d: AppData,
                     Spacer(Modifier.height(10.dp))
                 }
                 rows.forEachIndexed { i, row ->
+                    FixWithAiField(row.first, { v ->
+                        rows = rows.mapIndexed { j, r -> if (j == i) r.copy(first = v) else r }
+                    }, "Description", d, toast, goWorkspace = goWorkspace,
+                        singleLine = false, minLines = 1,
+                        contextHint = "${type.lowercase()} item ${i + 1} description")
+                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Field(row.first, { v ->
-                            rows = rows.mapIndexed { j, r -> if (j == i) r.copy(first = v) else r }
-                        }, "Description", Modifier.weight(2f))
                         Field(row.second, { v ->
                             rows = rows.mapIndexed { j, r -> if (j == i) r.copy(second = v) else r }
                         }, "Qty", Modifier.weight(0.8f))
@@ -2020,7 +2024,7 @@ private fun InvoiceEditorDialog(start: Invoice, d: AppData,
                             if (rows.size > 1) rows = rows.filterIndexed { j, _ -> j != i }
                         }) { Icon(Icons.Filled.Close, "Remove item", tint = Muted) }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
                 PillButton("+ Add item", Modifier.fillMaxWidth(), dark = false) {
                     rows = rows + Triple("", "1", "0") }
@@ -2053,8 +2057,10 @@ private fun InvoiceEditorDialog(start: Invoice, d: AppData,
                     Switch(checked = recurring, onCheckedChange = { recurring = it })
                 }
                 Spacer(Modifier.height(10.dp))
-                Field(note, { note = it }, "Note (payment details, validity…)",
-                    singleLine = false, minLines = 2)
+                FixWithAiField(note, { note = it },
+                    "Note (payment details, validity…)", d, toast,
+                    goWorkspace = goWorkspace, singleLine = false, minLines = 2,
+                    contextHint = "${type.lowercase()} note")
                 Spacer(Modifier.height(14.dp))
                 CardBox(Modifier.fillMaxWidth()) {
                     Text("From: ${d.businessProfile.name.ifBlank { d.activeBrand.name }} · " +

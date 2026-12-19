@@ -596,7 +596,10 @@ private fun LandingEditor(initial: LandingTemplate, d: AppData,
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Field(product, { product = it }, "Product / service (fills [Product])", singleLine = false, minLines = 2)
+            FixWithAiField(product, { product = it },
+                "Product / service (fills [Product])", d, toast,
+                goWorkspace = goWorkspace, singleLine = false, minLines = 2,
+                contextHint = "landing page product description")
             Spacer(Modifier.height(10.dp))
             Field(audience, { audience = it }, "Audience (optional)")
             SectionLabel("Goal")
@@ -641,16 +644,25 @@ private fun LandingEditor(initial: LandingTemplate, d: AppData,
                     }) { Icon(Icons.Filled.Delete, "Remove section", tint = Muted) }
                 }
                 if (s.key == "hero" || s.key == "final") {
-                    Field(s.headline, { setSection(index, s.copy(headline = it)) },
-                        "Headline", singleLine = false, minLines = 2)
+                    FixWithAiField(s.headline,
+                        { setSection(index, s.copy(headline = it)) },
+                        "Headline", d, toast, goWorkspace = goWorkspace,
+                        singleLine = false, minLines = 2,
+                        contextHint = "landing page ${s.title} headline ${index + 1}")
                     Spacer(Modifier.height(8.dp))
-                    Field(s.body, { setSection(index, s.copy(body = it)) },
-                        "Sub-headline", singleLine = false, minLines = 2)
+                    FixWithAiField(s.body,
+                        { setSection(index, s.copy(body = it)) },
+                        "Sub-headline", d, toast, goWorkspace = goWorkspace,
+                        singleLine = false, minLines = 2,
+                        contextHint = "landing page ${s.title} sub-headline ${index + 1}")
                     Spacer(Modifier.height(8.dp))
                     Field(s.cta, { setSection(index, s.copy(cta = it)) }, "CTA button text")
                 } else {
-                    Field(s.body, { setSection(index, s.copy(body = it)) },
-                        s.title, singleLine = false, minLines = 3)
+                    FixWithAiField(s.body,
+                        { setSection(index, s.copy(body = it)) },
+                        s.title, d, toast, goWorkspace = goWorkspace,
+                        singleLine = false, minLines = 3,
+                        contextHint = "landing page ${s.title} section ${index + 1}")
                 }
                 Spacer(Modifier.height(10.dp))
                 if (aiReady(d)) {
@@ -784,7 +796,10 @@ private fun LandingAiWriter(d: AppData, update: ((AppData) -> AppData) -> Unit,
             Text("Hero, benefits, how-it-works, FAQ and final CTA — ready to paste into your page builder, or save as a draft.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(12.dp))
-            Field(product, { product = it }, "Product / service", singleLine = false, minLines = 2)
+            FixWithAiField(product, { product = it }, "Product / service",
+                d, toast, goWorkspace = goWorkspace,
+                singleLine = false, minLines = 2,
+                contextHint = "landing page product description (AI writer)")
             Spacer(Modifier.height(10.dp))
             Field(audience, { audience = it }, "Audience (optional)")
             SectionLabel("Goal")

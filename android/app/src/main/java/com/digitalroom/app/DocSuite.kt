@@ -125,7 +125,7 @@ fun DocToolScreen(toolId: String, d: AppData, update: ((AppData) -> AppData) -> 
         "passport-photo" -> PassportPhotoScreen(back, toast)
         "barcode" -> BarcodeScreen(back, toast)
         "label-maker" -> LabelMakerScreen(back, toast)
-        "expiry-reminder" -> ExpiryScreen(d, update, back, toast)
+        "expiry-reminder" -> ExpiryScreen(d, update, back, toast, goWorkspace)
         "preeti-converter" -> PreetiScreen(back, toast)
         "nepal-postal" -> NepalPostalScreen(back, toast)
         else -> {
@@ -296,6 +296,30 @@ fun writeLetterheadPdf(context: Context, doc: BusinessDoc, brandName: String,
     return file
 }
 
+// ---------- "Fix with AI" field classification (pure — unit tested) ----------
+
+/**
+ * Authored-prose extra fields get Fix with AI; identifier fields never do.
+ * Multiline alone is not enough: delivery address/date and letterhead
+ * contact (address/phone/email) are multiline but must not be rewritten.
+ */
+fun docExtraFieldWantsAiFix(field: DocFieldDef): Boolean =
+    field.multiline && field.key !in setOf("delivery", "contact")
+
+/**
+ * Template-library placeholders that hold authored prose (reason, scope,
+ * obligations, request…) get Fix with AI. Names, dates, amounts, phone,
+ * email, addresses and other identifiers never do. English + Nepali.
+ */
+fun templatePlaceholderWantsAiFix(placeholder: String): Boolean {
+    val p = placeholder.lowercase()
+    val proseHints = listOf(
+        "reason", "scope", "obligation", "your request", "subject",
+        "purpose", "advance", "details", "description", "message",
+        "कारण", "विषय", "प्रयोजन", "दायित्व", "अनुरोधको विवरण")
+    return proseHints.any { it in p }
+}
+
 // ---------- Generic document generator screen ----------
 @Composable
 fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
@@ -372,8 +396,17 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
                 Field(party, { party = it }, def.partyLabel)
                 def.extraFields.forEach { f ->
                     Spacer(Modifier.height(10.dp))
-                    Field(fields[f.key] ?: "", { fields[f.key] = it }, f.label,
-                        singleLine = !f.multiline, minLines = if (f.multiline) 3 else 1)
+                    if (docExtraFieldWantsAiFix(f)) {
+                        FixWithAiField(fields[f.key] ?: "",
+                            { fields[f.key] = it }, f.label, d, toast,
+                            goWorkspace = goWorkspace,
+                            singleLine = false, minLines = 3,
+                            contextHint = "${def.title} — ${f.label}")
+                    } else {
+                        Field(fields[f.key] ?: "", { fields[f.key] = it }, f.label,
+                            singleLine = !f.multiline,
+                            minLines = if (f.multiline) 3 else 1)
+                    }
                 }
                 if (def.showItems) {
                     SectionLabel("Items")
@@ -385,11 +418,14 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
             if (def.showItems) {
                 items(items.size, key = { it }, contentType = { "docItemRow" }) { idx ->
                     val (desc, qty, rate) = items[idx]
+                    FixWithAiField(desc, { v -> items = items.mapIndexed { i, t ->
+                        if (i == idx) t.copy(first = v) else t } },
+                        def.itemLabel, d, toast, goWorkspace = goWorkspace,
+                        singleLine = false, minLines = 1,
+                        contextHint = "${def.title} item ${idx + 1} description")
+                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(2.2f)) {
-                            Field(desc, { v -> items = items.mapIndexed { i, t ->
-                                if (i == idx) t.copy(first = v) else t } }, def.itemLabel) }
                         Box(Modifier.weight(0.8f)) {
                             Field(qty, { v -> items = items.mapIndexed { i, t ->
                                 if (i == idx) t.copy(second = v) else t } }, def.qtyLabel) }
@@ -401,7 +437,7 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
                                 .ifEmpty { listOf(Triple("", "1", "0")) } }) {
                             Icon(Icons.Filled.Close, "Remove item", tint = Muted) }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
                 item {
                     PillButton("+ Add item", Modifier.fillMaxWidth(), dark = false) {
@@ -453,8 +489,10 @@ fun DocGeneratorScreen(def: DocTypeDef, d: AppData,
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Field(note, { note = it }, "Note (optional)",
-                    singleLine = false, minLines = 2)
+                FixWithAiField(note, { note = it }, "Note (optional)",
+                    d, toast, goWorkspace = goWorkspace,
+                    singleLine = false, minLines = 2,
+                    contextHint = "${def.title} note")
                 Spacer(Modifier.height(16.dp))
                 PillButton(if (editingId == null) "Save ${def.title}" else "Save changes",
                     Modifier.fillMaxWidth()) {
@@ -996,7 +1034,8 @@ fun scheduleExpiryReminder(context: Context, item: ExpiryItem) {
 
 @Composable
 fun ExpiryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
-                 back: () -> Unit, toast: (String) -> Unit) {
+                 back: () -> Unit, toast: (String) -> Unit,
+                 goWorkspace: (() -> Unit)? = null) {
     val context = LocalContext.current
     var name by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Document") }
@@ -1035,7 +1074,10 @@ fun ExpiryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                 Spacer(Modifier.height(8.dp))
                 ChipRow(listOf("1", "3", "7", "14", "30", "60"), remind) { remind = it }
                 Spacer(Modifier.height(10.dp))
-                Field(note, { note = it }, "Note (optional)")
+                FixWithAiField(note, { note = it }, "Note (optional)",
+                    d, toast, goWorkspace = goWorkspace,
+                    singleLine = false, minLines = 2,
+                    contextHint = "expiry reminder note")
                 Spacer(Modifier.height(14.dp))
                 PillButton("Add reminder", Modifier.fillMaxWidth()) {
                     when {
@@ -1219,7 +1261,14 @@ fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                     Spacer(Modifier.height(12.dp))
                 }
                 items(placeholders, key = { it }, contentType = { "placeholderField" }) { ph ->
-                    Field(fills[ph] ?: "", { fills[ph] = it }, ph)
+                    if (templatePlaceholderWantsAiFix(ph)) {
+                        FixWithAiField(fills[ph] ?: "", { fills[ph] = it }, ph,
+                            d, toast, goWorkspace = goWorkspace,
+                            singleLine = false, minLines = 3,
+                            contextHint = "${tpl.title} template — $ph")
+                    } else {
+                        Field(fills[ph] ?: "", { fills[ph] = it }, ph)
+                    }
                     Spacer(Modifier.height(10.dp))
                 }
                 item {
@@ -1233,8 +1282,10 @@ fun TemplateLibraryScreen(d: AppData, update: ((AppData) -> AppData) -> Unit,
                         dark = false) { edited = preview }
                     if (edited.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
-                        Field(edited, { edited = it }, "Document text",
-                            singleLine = false, minLines = 8)
+                        FixWithAiField(edited, { edited = it }, "Document text",
+                            d, toast, goWorkspace = goWorkspace,
+                            singleLine = false, minLines = 8,
+                            contextHint = "${tpl.title} document body")
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

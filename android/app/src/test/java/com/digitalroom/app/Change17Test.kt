@@ -204,4 +204,47 @@ class Change17Test {
         assertEquals("one two", wrapped.first())
         assertEquals(listOf("", "x"), wrapTextLines("\nx", 10))
     }
+
+    @Test fun fixWithAiDocFieldClassification() {
+        // Authored prose (multiline) gets Fix with AI…
+        assertTrue(docExtraFieldWantsAiFix(
+            DocFieldDef("reason", "Reason for credit", true)))
+        assertTrue(docExtraFieldWantsAiFix(
+            DocFieldDef("scope", "Scope of work", true)))
+        assertTrue(docExtraFieldWantsAiFix(
+            DocFieldDef("letter", "Letter text", true)))
+        assertTrue(docExtraFieldWantsAiFix(
+            DocFieldDef("findings", "Findings / work done", true)))
+        // …identifier/address/contact fields never do, even when multiline.
+        assertFalse(docExtraFieldWantsAiFix(
+            DocFieldDef("delivery", "Delivery address / date", true)))
+        assertFalse(docExtraFieldWantsAiFix(
+            DocFieldDef("contact", "Address · phone · email", true)))
+        assertFalse(docExtraFieldWantsAiFix(
+            DocFieldDef("against", "Against invoice no.")))
+        assertFalse(docExtraFieldWantsAiFix(
+            DocFieldDef("opening", "Opening balance")))
+        // Every real doc type: only prose extras are classified in.
+        val wired = DOC_TYPES.flatMap { def ->
+            def.extraFields.filter { docExtraFieldWantsAiFix(it) }
+                .map { def.id + ":" + it.key } }
+        assertEquals(
+            listOf("credit-note:reason", "work-order:scope",
+                "attendance:remarks", "certificate:achievement",
+                "letterhead:letter", "site-visit:findings",
+                "site-visit:nextSteps"), wired)
+    }
+
+    @Test fun fixWithAiTemplatePlaceholderClassification() {
+        // Prose placeholders (English + Nepali).
+        listOf("Reason in 2–3 sentences.", "scope of work", "obligation A",
+            "your request", "Subject", "e.g. 50% advance, 50% on delivery",
+            "कारण", "विषय", "प्रयोजन", "दायित्व क", "अनुरोधको विवरण")
+            .forEach { assertTrue(it, templatePlaceholderWantsAiFix(it)) }
+        // Identifiers never.
+        listOf("Your Name", "Date", "Amount", "Phone", "Email", "Salary",
+            "Recipient Address", "Job Title", "मिति", "रकम", "ठेगाना",
+            "फोन नं.", "तपाईंको नाम")
+            .forEach { assertFalse(it, templatePlaceholderWantsAiFix(it)) }
+    }
 }
