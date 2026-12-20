@@ -648,7 +648,13 @@ fun DigitalRoomApp() {
     }
     if (showChat) {
         AiChatSheet(d, chatMessages, onClose = { showChat = false },
-            goWorkspace = { showChat = false; goWorkspace() })
+            goWorkspace = { showChat = false; goWorkspace() },
+            currentContext = sub?.let { "Tool screen: ${it::class.simpleName}" }
+                ?: "Tab: ${tab.label}",
+            openTool = { t ->
+                showChat = false
+                t.sub?.let { navigate(it) } ?: t.tab?.let { goTab(it) }
+            })
     }
     updateInfo?.let { info ->
         AlertDialog(
@@ -749,114 +755,66 @@ fun DigitalRoomApp() {
 }
 
 /**
- * Floating pill nav with a sliding accent "bubble".
- *
- * Smoothness: the animated values are read ONLY inside graphicsLayer
- * lambdas (draw phase), never in composition. The previous version read
- * center/width via `by` delegates, so every animation frame recomposed
- * all five slots and re-measured the bubble (width/height/offset were
- * layout inputs) — the visible navbar stutter. Now a frame costs one
- * layer update. The bubble has a FIXED layout size (widest pill) and is
- * scaled/translated in the layer; label/grey-icon crossfade is driven
- * continuously by bubble proximity instead of AnimatedVisibility
- * popping the new label in while the bubble was still travelling.
+ * Floating pill nav. The sliding bubble is exactly one slot wide and sits
+ * BEHIND the tab content, so it can never cover an icon or label. Each of
+ * the five slots is the same width; the active tab shows its icon above its
+ * full label (Home/Workspace stay icon-only), so labels fit at any width
+ * instead of being squeezed beside the icon inside an oversized pill.
  */
 @Composable
 fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
     val tabs = Tab.entries
     val activeIndex = tabs.indexOf(tab)
     val density = androidx.compose.ui.platform.LocalDensity.current
-    // Near-critically damped, stiff spring: fast settle with a hint of
-    // overshoot. The old 150-stiffness/0.58-damping spring wobbled for
-    // ~1s, which read as jitter, especially at 120Hz.
     val liquidSpring = remember {
-        androidx.compose.animation.core.spring<Float>(dampingRatio = 0.82f, stiffness = 380f)
+        androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 420f)
     }
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
         .background(Card).border(1.dp, Hairline, RoundedCornerShape(36.dp))
         .padding(horizontal = 6.dp, vertical = 6.dp)) {
         val slot = maxWidth / tabs.size
         val slotPx = with(density) { slot.toPx() }
-        val barPx = with(density) { maxWidth.toPx() }
-        fun iconOnly(t: Tab) = t == Tab.Home || t == Tab.Workspace
-        val tabLabels = tabs.associateWith { tr(tabStrKey(it)) }
-        // Pill width fits icon+translated label+padding — never clips.
-        // (12sp SemiBold ~7dp/char; capped so long labels stay in the bar.)
-        fun pillWidthDp(t: Tab): Float = if (iconOnly(t)) 52f else
-            ((tabLabels[t]?.length ?: 0) * 7f + 46f).coerceIn(86f, 124f)
-        val maxPillPx = with(density) { 124.dp.toPx() }
-        val targetWidthPx = with(density) { pillWidthDp(tab).dp.toPx() }
-        // RTL: the Row lays tabs out right-to-left, so mirror the bubble.
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         fun slotCenterPx(index: Int): Float =
             ((if (rtl) tabs.size - 1 - index else index) + 0.5f) * slotPx
         val targetCenterPx = slotCenterPx(activeIndex)
-            .coerceIn(targetWidthPx / 2f, barPx - targetWidthPx / 2f)
         val centerState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = targetCenterPx, animationSpec = liquidSpring, label = "bubbleCenter")
-        val widthState = androidx.compose.animation.core.animateFloatAsState(
-            targetValue = targetWidthPx, animationSpec = liquidSpring, label = "bubbleWidth")
-        // 1 = bubble shows its label (on a tab), 0 = sub-screen open.
-        val labelState = androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (subActive) 0f else 1f,
-            animationSpec = androidx.compose.animation.core.tween(160), label = "bubbleLabel")
-        // Fixed-size bubble; stretch/squash/position applied in draw phase.
-        Box(Modifier.width(124.dp).height(52.dp)
+        // Bubble: one slot wide (minus a small inset), behind the content.
+        Box(Modifier.width(slot - 6.dp).height(54.dp)
             .graphicsLayer {
-                val center = centerState.value
-                // Liquid stretch toward travel direction, capped so the
-                // pill never looks rubbery; height squashes to compensate.
-                val travel = kotlin.math.abs(targetCenterPx - center) / slotPx
-                val stretchX = 1f + (travel * 0.28f).coerceAtMost(0.35f)
-                val w = widthState.value * stretchX
-                scaleX = w / maxPillPx
-                scaleY = 1f / kotlin.math.sqrt(stretchX)
-                // Layout box starts at x=0; centre it on the bubble centre,
-                // clamped so the stretched pill stays inside the bar.
-                val clamped = center.coerceIn(w / 2f, barPx - w / 2f)
-                translationX = clamped - maxPillPx / 2f
+                val travel = kotlin.math.abs(targetCenterPx - centerState.value) / slotPx
+                // Gentle liquid stretch while travelling; content is drawn
+                // above this layer, so text/icon are never covered.
+                scaleX = 1f + (travel * 0.22f).coerceAtMost(0.22f)
+                scaleY = 1f - (travel * 0.08f).coerceAtMost(0.08f)
+                translationX = centerState.value - (slotPx - with(density) { 6.dp.toPx() }) / 2f
             }
-            .clip(RoundedCornerShape(26.dp)).background(Accent))
+            .clip(RoundedCornerShape(27.dp)).background(Accent))
         Row(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { index, t ->
-                val slotCenter = slotCenterPx(index)
-                Box(Modifier.width(slot).height(52.dp) // no clip: pill label may exceed slot
+                val active = index == activeIndex
+                val iconOnly = t == Tab.Home || t == Tab.Workspace
+                Box(Modifier.width(slot).height(54.dp)
+                    .clip(RoundedCornerShape(27.dp))
                     .clickable { onSelect(t) }, Alignment.Center) {
-                    // Unselected grey-circle icon, fading/shrinking as the
-                    // bubble arrives (draw phase only).
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(CharcoalSoft)
-                        .graphicsLayer {
-                            val proximity = (1f - kotlin.math.abs(centerState.value - slotCenter) / slotPx)
-                                .coerceIn(0f, 1f)
-                            val shown = 1f - proximity * labelState.value
-                            alpha = shown
-                            val sc = 0.82f + shown * 0.18f
-                            scaleX = sc; scaleY = sc
-                        },
-                        Alignment.Center) {
-                        Icon(t.icon, tr(tabStrKey(t)), tint = Ink,
-                            modifier = Modifier.size(20.dp))
-                    }
-                    // Selected white icon+label, fading/growing in with the
-                    // bubble. Decorative duplicate for semantics (the grey
-                    // icon above already carries the label).
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                            .clearAndSetSemantics { }
-                            .graphicsLayer {
-                                val proximity = (1f - kotlin.math.abs(centerState.value - slotCenter) / slotPx)
-                                    .coerceIn(0f, 1f)
-                                val shown = proximity * labelState.value
-                                alpha = shown
-                                val sc = 0.85f + shown * 0.15f
-                                scaleX = sc; scaleY = sc
-                            }) {
-                        Icon(t.icon, null, tint = OnAccent,
-                            modifier = Modifier.size(20.dp))
-                        if (!iconOnly(t)) {
-                            Spacer(Modifier.width(5.dp))
-                            Text(tr(tabStrKey(t)), color = OnAccent, fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center) {
+                        if (active) {
+                            Icon(t.icon, tr(tabStrKey(t)), tint = OnAccent,
+                                modifier = Modifier.size(20.dp))
+                            if (!iconOnly) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(tr(tabStrKey(t)), color = OnAccent, fontSize = 10.sp,
+                                    lineHeight = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, softWrap = false)
+                            }
+                        } else {
+                            Box(Modifier.size(42.dp).clip(CircleShape).background(CharcoalSoft),
+                                Alignment.Center) {
+                                Icon(t.icon, tr(tabStrKey(t)), tint = Ink,
+                                    modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                 }
@@ -865,11 +823,19 @@ fun BottomNav(tab: Tab, subActive: Boolean, onSelect: (Tab) -> Unit) {
     }
 }
 
-data class ChatMsg(val text: String, val fromUser: Boolean)
+data class ChatMsg(val text: String, val fromUser: Boolean,
+                   val toolIds: List<String> = emptyList())
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * DigiRoom Guide chat: knows all tools/categories, answers how-to and
+ * troubleshooting, suggests tools with tap-to-open chips, and works locally
+ * for category/tool-finding even without an AI key.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit, goWorkspace: () -> Unit) {
+fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
+                goWorkspace: () -> Unit, currentContext: String = "",
+                openTool: (ToolDef) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -878,35 +844,43 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
     val apiKey = d.apiKeys[provider] ?: ""
     val ready = apiKey.isNotBlank() && model.isNotBlank()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(messages.size, busy) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    // Keyboard: keep the input above the IME and always show the latest
+    // message — auto-scroll on new message, on send, and as the keyboard
+    // opens/closes (ime inset change), no manual dragging.
+    val imeBottom = WindowInsets.ime.getBottom(
+        androidx.compose.ui.platform.LocalDensity.current)
+    LaunchedEffect(messages.size, busy, imeBottom) {
+        if (messages.isNotEmpty())
+            listState.animateScrollToItem(messages.size - 1, scrollOffset = Int.MAX_VALUE)
     }
     fun send(text: String) {
         val q = text.trim()
-        if (q.isBlank() || busy || !ready) return
-        messages.add(ChatMsg(q, true)); input = ""; busy = true
+        if (q.isBlank() || busy) return
+        messages.add(ChatMsg(q, true)); input = ""
+        // Category / tool-finding answers are local and instant.
+        localGuideReply(q)?.let {
+            messages.add(ChatMsg(it.text, false, it.toolIds)); return
+        }
+        if (!ready) {
+            messages.add(ChatMsg(
+                "म DigiRoom को सबै ${ToolRegistry.size} tools चिन्छु — माथिका chip tap " +
+                "गरेर category हेर्नुहोस्, वा \"PDF Tools\" जस्तो लेख्नुहोस्।\n\n" +
+                "How-to र अरू प्रश्नको AI जवाफको लागि Workspace → AI providers मा " +
+                "आफ्नो API key हालेर model छान्नुहोस्।", false))
+            return
+        }
+        busy = true
         val history = messages.takeLast(12).joinToString("\n") {
             (if (it.fromUser) "User: " else "Assistant: ") + it.text
         }
-        val prompt = """
-            You are the built-in AI assistant inside the DigiRoom (DigitalRoom) Android app,
-            an AI digital marketing hub. Help the user with the app and with marketing content.
-            App features you know: Content Studio (blog articles with featured/in-article AI
-            images, WordPress publishing), Social Composer (add social accounts, caption +
-            media, post now via share sheet or schedule, How to connect guides per platform),
-            Caption Generator (copied captions auto-save), Hashtag Generator, Workspace
-            (AI provider API keys + model selection, WordPress websites, app updates),
-            Calendar scheduling and Approvals, Assets, Brands. Direct social API posting is
-            not live yet (backend OAuth phase); Post now opens the share sheet.
-            Answer in the same language the user writes in (English, Nepali or Romanized
-            Nepali). Be concise, friendly and practical. Never invent app features.
-            Conversation so far:
-            $history
-            Assistant:
-        """.trimIndent()
+        val prompt = guideSystemPrompt(currentContext) +
+            "\n\nConversation so far:\n$history\nAssistant:"
         scope.launch {
             when (val r = Ai.generateText(provider, apiKey, model, prompt)) {
-                is Ai.Result.Ok -> messages.add(ChatMsg(r.value.trim(), false))
+                is Ai.Result.Ok -> {
+                    val parsed = parseToolMarkers(r.value.trim())
+                    messages.add(ChatMsg(parsed.text, false, parsed.toolIds))
+                }
                 is Ai.Result.Err -> messages.add(ChatMsg("⚠ ${r.message}", false))
             }
             busy = false
@@ -914,15 +888,16 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
     }
     ModalBottomSheet(onDismissRequest = onClose, containerColor = Card,
         contentColor = Ink, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)
-            .padding(horizontal = 20.dp).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)
+            .padding(horizontal = 20.dp).imePadding().navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(CircleShape).background(Accent), Alignment.Center) {
                     Icon(Icons.Filled.ChatBubble, null, tint = OnAccent, modifier = Modifier.size(22.dp)) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Ask DigiRoom AI", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                    Text(if (ready) "$provider · $model" else "AI not set up yet",
+                    Text("DigiRoom Guide", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text(if (ready) "$provider · $model · ${ToolRegistry.size} tools"
+                         else "${ToolRegistry.size} tools · AI key not set",
                         fontSize = 13.sp, color = MutedOnBlack, maxLines = 1)
                 }
                 if (messages.isNotEmpty())
@@ -932,78 +907,105 @@ fun AiChatSheet(d: AppData, messages: MutableList<ChatMsg>, onClose: () -> Unit,
                 CircleButton(Icons.Filled.Close, "Close", bg = Soft,
                     tint = Ink, size = 44) { onClose() }
             }
-            Spacer(Modifier.height(14.dp))
-            if (!ready) {
-                Column(Modifier.clip(RoundedCornerShape(26.dp)).background(Charcoal).padding(20.dp)) {
-                    Text("Add your AI key first", fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold, color = Ink)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Chat uses your own $provider API key and selected model. " +
-                        "Workspace → AI providers: paste key, Save, pick a model. Nothing is faked.",
-                        fontSize = 14.sp, lineHeight = 20.sp, color = MutedOnBlack)
-                    Spacer(Modifier.height(16.dp))
-                    PillButton("Go to Workspace", Modifier.fillMaxWidth()) { goWorkspace() }
-                }
-            } else {
-                if (messages.isEmpty()) {
-                    Text("Hi Bishal! Ask me anything about DigiRoom or your marketing.",
-                        fontSize = 15.sp, lineHeight = 21.sp, color = Ink)
-                    Spacer(Modifier.height(12.dp))
-                    listOf("How do I connect Instagram?", "Write a caption idea",
-                        "How does scheduling work?").forEach { q ->
+            Spacer(Modifier.height(12.dp))
+            if (messages.isEmpty()) {
+                Text("नमस्ते Bishal! के गर्न चाहनुहुन्छ?\n" +
+                    "म DigiRoom को सबै tools चिन्छु — category छान्नुहोस् वा सोध्नुहोस्।",
+                    fontSize = 15.sp, lineHeight = 21.sp, color = Ink)
+                Spacer(Modifier.height(12.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GUIDE_CHIPS.forEach { chip ->
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Charcoal)
-                            .clickable { send(q) }
-                            .padding(horizontal = 16.dp, vertical = 11.dp)) {
-                            Text(q, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink)
+                            .clickable { send(chip) }
+                            .padding(horizontal = 15.dp, vertical = 10.dp)) {
+                            Text(chip, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink)
                         }
-                        Spacer(Modifier.height(8.dp))
                     }
                 }
-                LazyColumn(state = listState, modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(messages, key = { i, _ -> i },
-                        contentType = { _, m -> if (m.fromUser) "chat-user" else "chat-ai" }) { _, m ->
-                        Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (m.fromUser) Arrangement.End else Arrangement.Start) {
-                            Box(Modifier.fillMaxWidth(0.85f)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(if (m.fromUser) Accent else CharcoalSoft)
-                                .padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                Text(m.text, fontSize = 15.sp, lineHeight = 21.sp,
-                                    color = if (m.fromUser) OnAccent else Ink)
+                Spacer(Modifier.height(10.dp))
+                listOf("How do I connect Instagram?", "CV कसरी बनाउने?",
+                    "Background remove कसरी गर्ने?").forEach { q ->
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(CharcoalSoft)
+                        .clickable { send(q) }
+                        .padding(horizontal = 16.dp, vertical = 11.dp)) {
+                        Text(q, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            LazyColumn(state = listState, modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)) {
+                itemsIndexed(messages, key = { i, _ -> i },
+                    contentType = { _, m -> if (m.fromUser) "chat-user" else "chat-ai" }) { _, m ->
+                    Column(Modifier.fillMaxWidth(),
+                        horizontalAlignment = if (m.fromUser) Alignment.End else Alignment.Start) {
+                        Box(Modifier.fillMaxWidth(0.88f)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (m.fromUser) Accent else CharcoalSoft)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(m.text, fontSize = 15.sp, lineHeight = 21.sp,
+                                color = if (m.fromUser) OnAccent else Ink)
+                        }
+                        if (m.toolIds.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(0.92f)) {
+                                m.toolIds.mapNotNull { toolById(it) }.forEach { t ->
+                                    Row(Modifier.clip(RoundedCornerShape(50))
+                                        .background(Accent)
+                                        .clickable { openTool(t) }
+                                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(t.icon, null, tint = OnAccent,
+                                            modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(t.title, color = OnAccent, fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     }
-                    if (busy) item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(color = Accent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text("Thinking…", fontSize = 14.sp, color = MutedOnBlack)
-                        }
+                }
+                if (busy) item(contentType = "chat-busy") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = Accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Thinking…", fontSize = 14.sp, color = MutedOnBlack)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(input, { input = it },
-                        placeholder = { Text("Message DigiRoom AI…", color = MutedOnBlack) },
-                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(50),
-                        maxLines = 3,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Accent, unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = Soft, unfocusedContainerColor = Soft,
-                            focusedTextColor = Ink, unfocusedTextColor = Ink,
-                            cursorColor = Accent))
-                    Spacer(Modifier.width(10.dp))
-                    Box(Modifier.size(54.dp).clip(CircleShape)
-                        .background(if (busy) CharcoalSoft else Accent)
-                        .clickable { send(input) }, Alignment.Center) {
-                        Icon(Icons.Filled.Send, "Send",
-                            tint = if (busy) MutedOnBlack else OnAccent,
-                            modifier = Modifier.size(23.dp))
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
             }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(input, { input = it },
+                    placeholder = { Text("Ask DigiRoom Guide…", color = MutedOnBlack) },
+                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(50),
+                    maxLines = 3,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Accent, unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = Soft, unfocusedContainerColor = Soft,
+                        focusedTextColor = Ink, unfocusedTextColor = Ink,
+                        cursorColor = Accent))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(54.dp).clip(CircleShape)
+                    .background(if (busy) CharcoalSoft else Accent)
+                    .clickable { send(input) }, Alignment.Center) {
+                    Icon(Icons.Filled.Send, "Send",
+                        tint = if (busy) MutedOnBlack else OnAccent,
+                        modifier = Modifier.size(23.dp))
+                }
+            }
+            if (!ready) {
+                Spacer(Modifier.height(8.dp))
+                Text("AI जवाफको लागि key चाहिन्छ — Workspace मा हाल्नुहोस्। " +
+                    "Tool खोज्न भने key चाहिँदैन।",
+                    fontSize = 12.sp, color = MutedOnBlack,
+                    modifier = Modifier.clickable { goWorkspace() })
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -2468,9 +2470,11 @@ fun WpEditScreen(d: AppData, id: String?, update: ((AppData) -> AppData) -> Unit
                 Field(username, { username = it }, "WordPress username")
                 Spacer(Modifier.height(10.dp))
                 Field(password, { password = it }, "Application Password", password = true)
+                // Fixed-height slot for status: no layout shift on save/test/load.
+                Box(Modifier.fillMaxWidth().heightIn(min = 34.dp), Alignment.CenterStart) {
                 status?.let { st ->
-                    Spacer(Modifier.height(10.dp))
                     Text(st, color = if (statusOk) Green else Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3633,9 +3637,11 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
     val workspaceListState = rememberRestoredLazyListState("tab-workspace")
     Screen(tr("workspace")) {
         LazyColumn(state = workspaceListState) {
-            item {
+            item(key = "ws-social", contentType = "ws-section") {
                 // Social accounts first (user request), above AI providers.
                 SocialAccountsSection(d, update, toast)
+            }
+            item(key = "ws-settings", contentType = "ws-section") {
                 SectionLabel(tr("settings"))
                 MenuRow(Icons.Filled.Language, tr("websites"), "WordPress sites for publishing") { go(Sub.Websites) }
                 SectionLabel(tr("appearance"))
@@ -3672,19 +3678,16 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 Text("Used by Hashtag Generator and other AI text tools, with the model you select below.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 SectionLabel(tr("ai_providers"))
-                Text("Tap a provider to open it. Paste a key → Save key → pick a model; it closes by itself.",
+                Text("Tap a provider to open it. Paste a key → Save key → pick a model.",
                     color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
             }
             items(providers, key = { it }, contentType = { "provider" }) { p ->
                 ProviderCard(p, d, update, toast,
                     expanded = expandedProvider == p,
                     onToggle = { expandedProvider = if (expandedProvider == p) null else p },
-                    // Keyed items anchor the scroll position while the
-                    // card collapses; the old delay(60)+scrollToItem hack
-                    // fought the collapse animation and jumped.
-                    onCollapse = { if (expandedProvider == p) expandedProvider = null })
+                    onCollapse = { })
             }
-            item {
+            item(key = "ws-footer", contentType = "ws-section") {
                 Text("Keys are stored only on this phone in this build (app-private storage), are sent only to the provider's official API, and are never shown again in full or logged. Before public release they move to encrypted storage + your backend vault. Never share a key in chat.",
                     color = Muted, fontSize = 12.sp)
                 AiUsageSection(d, update, toast)
@@ -3848,7 +3851,7 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
         saveKey()
         status = "✓ Key saved"; statusOk = true
         toast("$provider key saved")
-        if (!canList) onCollapse() else loadModels(openMenu = true, afterSave = true)
+        if (canList) loadModels(openMenu = true, afterSave = true)
     }
     fun testApi() {
         if (key.isBlank()) { status = "Paste your $provider API key first."; statusOk = false; return }
@@ -3872,7 +3875,8 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
         update { it.copy(selectedModels = it.selectedModels + (provider to m)) }
         manualModel = m; menuOpen = false
         toast("$provider model: $m")
-        onCollapse()
+        status = "✓ Model saved: $m"; statusOk = true
+        // Stay expanded: auto-collapse shrank the card and jumped the scroll.
     }
 
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)
@@ -3952,9 +3956,10 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                     },
                     color = if (connected && key.trim() == savedKey) Green else Muted,
                     fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                // Fixed-height slot: test row appearing must not shift content.
+                Box(Modifier.fillMaxWidth().height(52.dp), Alignment.CenterStart) {
                 d.providerTestedAt[provider]?.toLongOrNull()?.let { testedAt ->
                     if (connected && key.trim() == savedKey) {
-                        Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(Soft).padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -3966,7 +3971,8 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                }
+                Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Save key", Modifier.weight(1f)) { if (busy == null) saveKeyFlow() }
                     if (canList) PillButton(if (busy == "test") "Testing…" else "Test API",
@@ -3992,8 +3998,9 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                         "Model selection for FASHN arrives with the backend.",
                         color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 }
+                // Fixed-height slot for status: no layout shift on save/test/load.
+                Box(Modifier.fillMaxWidth().heightIn(min = 34.dp), Alignment.CenterStart) {
                 status?.let { st ->
-                    Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.Top) {
                         Icon(if (statusOk) Icons.Filled.CheckCircle else Icons.Filled.Error,
                             null, tint = if (statusOk) Green else Color(0xFFDC2626),
@@ -4003,8 +4010,9 @@ fun ProviderCard(provider: String, d: AppData, update: ((AppData) -> AppData) ->
                             fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     }
                 }
+                }
                 if (canList) {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text("Selected model", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Muted)
                     Spacer(Modifier.height(6.dp))
                     ExposedDropdownMenuBox(expanded = menuOpen, onExpandedChange = { menuOpen = it }) {
