@@ -656,6 +656,7 @@ fun DigitalRoomApp() {
                 t.sub?.let { navigate(it) } ?: t.tab?.let { goTab(it) }
             })
     }
+    StarPopupOnce(d, update, toast, blocked = updateInfo != null || showChat)
     updateInfo?.let { info ->
         AlertDialog(
             onDismissRequest = { if (downloadProgress == null) { updateInfo = null; updateError = null } },
@@ -3739,6 +3740,7 @@ fun WorkspaceScreen(d: AppData, update: ((AppData) -> AppData) -> Unit, go: (Sub
                 SectionLabel(tr("app_logs"))
                 MenuRow(Icons.Filled.Article, tr("view_logs"),
                     "Events and errors for troubleshooting (no secrets)") { go(Sub.Logs) }
+                CreatorSection(toast)
                 Spacer(Modifier.height(16.dp))
                 Text("DigitalRoom ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))

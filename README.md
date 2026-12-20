@@ -349,4 +349,4 @@ MiniLM: Apache-2.0; BEN2: MIT).
 
 ---
 
-<p align="center">Made by <strong>Bishal Aryal</strong> · DigiRoom v0.9.4</p>
+<p align="center">Made by <strong>Bishal Aryal</strong> · DigiRoom v0.9.5</p>

@@ -354,6 +354,7 @@ data class AppData(
     val githubRepo: String = DEFAULT_GITHUB_REPO, // GitHub repo checked for auto-updates
     val autoUpdateCheck: Boolean = true,
     val onboardingDone: Boolean = false,
+    val starPopupShown: Boolean = false, // v0.9.5 one-time GitHub star popup
     val socialAccounts: List<SocialAccount> = emptyList(),
     val savedCaptions: List<SavedCaption> = emptyList(),
     val savedSnippets: List<Snippet> = emptyList(),
@@ -539,6 +540,7 @@ object Store {
         put("githubRepo", d.githubRepo)
         put("autoUpdateCheck", d.autoUpdateCheck)
         put("onboardingDone", d.onboardingDone)
+        put("starPopupShown", d.starPopupShown)
         put("socialAccounts", JSONArray().apply { d.socialAccounts.forEach { put(JSONObject().apply {
             put("id", it.id); put("platform", it.platform); put("handle", it.handle)
             put("brandId", it.brandId); put("createdAt", it.createdAt)
@@ -804,6 +806,7 @@ object Store {
             githubRepo = o.optString("githubRepo", DEFAULT_GITHUB_REPO).ifBlank { DEFAULT_GITHUB_REPO },
             autoUpdateCheck = o.optBoolean("autoUpdateCheck", true),
             onboardingDone = o.optBoolean("onboardingDone", true),
+            starPopupShown = o.optBoolean("starPopupShown", false),
             socialAccounts = (0 until arr("socialAccounts").length()).map { val r = arr("socialAccounts").getJSONObject(it)
                 SocialAccount(r.getString("id"), r.optString("platform"), r.optString("handle"),
                     r.optString("brandId"), r.optLong("createdAt"),
